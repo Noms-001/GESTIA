@@ -65,6 +65,10 @@ services:
       MAIL_USERNAME: ${MAIL_USERNAME}
       MAIL_PASSWORD: ${MAIL_PASSWORD}
 
+      JWT_SECRET: ${JWT_SECRET}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      TZ: Indian/Antananarivo
+
     ports:
       - "${BACKEND_PORT}:8080"
 

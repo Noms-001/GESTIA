@@ -180,6 +180,8 @@ CREATE TABLE utilisateur (
     date_desactivation TIMESTAMP,
     date_modification TIMESTAMP,
     date_derniere_connexion TIMESTAMP,
+    nombre_tentatives_connexion INTEGER NOT NULL DEFAULT 0,
+    date_fin_blocage TIMESTAMP,
     id_departement INTEGER,
     id_service INTEGER,
     id_poste INTEGER NOT NULL,
@@ -193,6 +195,7 @@ CREATE TABLE utilisateur (
     CONSTRAINT chk_utilisateur_nom CHECK (length(btrim(nom)) > 0),
     CONSTRAINT chk_utilisateur_prenom CHECK (length(btrim(prenom)) > 0),
     CONSTRAINT chk_utilisateur_email CHECK (length(btrim(email)) > 0),
+    CONSTRAINT chk_utilisateur_tentatives_connexion CHECK (nombre_tentatives_connexion >= 0),
     CONSTRAINT chk_utilisateur_desactivation CHECK (
         date_desactivation IS NULL
         OR actif = FALSE
@@ -730,7 +733,7 @@ CREATE TABLE validation (
             AND id_decideur IS NULL
         )
         OR (
-            decision IN ('VALIDE', 'REJETE', 'RETOUR_MODIFICATION')
+            decision IN ('VALIDEE', 'REJETEE', 'RETOUR_MODIFICATION')
             AND date_decision IS NOT NULL
             AND id_decideur IS NOT NULL
         )
