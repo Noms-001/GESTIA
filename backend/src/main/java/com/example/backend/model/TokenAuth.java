@@ -24,7 +24,7 @@ public class TokenAuth {
 	@Column(name = "id_token_auth")
 	private Integer id;
 
-	/** Empreinte SHA-256 du jeton : la valeur réelle n'est connue que du navigateur. */
+	/** Jamais en clair : empreinte SHA-256 d'un jeton de session, ou hash BCrypt d'un mot de passe. */
 	@Column(name = "token", nullable = false, unique = true)
 	private String token;
 
@@ -34,7 +34,7 @@ public class TokenAuth {
 	@Column(name = "date_expiration")
 	private LocalDateTime dateExpiration;
 
-	/** Renseignée à la déconnexion : le jeton n'est alors plus accepté. */
+	/** Date d'utilisation ou de révocation : le jeton n'est alors plus accepté. */
 	@Column(name = "date_utilisation")
 	private LocalDateTime dateUtilisation;
 

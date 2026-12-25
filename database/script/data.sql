@@ -17,10 +17,31 @@ VALUES (
         'INTEGER',
         'Durée pendant laquelle un compte bloqué ne peut plus se connecter.',
         'AUTHENTIFICATION'
+    ),
+    (
+        'AUTH_VALIDITE_MOT_DE_PASSE_MINUTES',
+        'Validité du mot de passe envoyé par email (minutes)',
+        '30',
+        'INTEGER',
+        'Durée pendant laquelle le mot de passe reçu par email peut être activé.',
+        'AUTHENTIFICATION'
+    ),
+    (
+        'AUTH_DELAI_MOT_DE_PASSE_MINUTES',
+        'Délai entre deux emails de mot de passe oublié (minutes)',
+        '2',
+        'INTEGER',
+        'Durée minimale entre deux envois pour un même compte.',
+        'AUTHENTIFICATION'
     ) ON CONFLICT (code) DO NOTHING;
 INSERT INTO type_token (code, libelle, description)
 VALUES (
         'REFRESH',
         'Jeton de renouvellement',
         'Permet de renouveler le JWT d''accès sans ressaisir le mot de passe.'
+    ),
+    (
+        'MOT_DE_PASSE_TEMPORAIRE',
+        'Mot de passe envoyé par email',
+        'Hash du nouveau mot de passe, activé à la première connexion.'
     ) ON CONFLICT (code) DO NOTHING;

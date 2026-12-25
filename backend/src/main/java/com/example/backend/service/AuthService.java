@@ -20,6 +20,8 @@ public class AuthService {
 
 	private final TentativeConnexionService tentativeConnexionService;
 
+	private final MotDePasseOublieService motDePasseOublieService;
+
 	private final TokenAuthService tokenAuthService;
 
 	private final JwtService jwtService;
@@ -30,10 +32,11 @@ public class AuthService {
 	private final String hashFactice;
 
 	public AuthService(UtilisateurRepository utilisateurRepository,
-			TentativeConnexionService tentativeConnexionService, TokenAuthService tokenAuthService,
-			JwtService jwtService, PasswordEncoder passwordEncoder) {
+			TentativeConnexionService tentativeConnexionService, MotDePasseOublieService motDePasseOublieService,
+			TokenAuthService tokenAuthService, JwtService jwtService, PasswordEncoder passwordEncoder) {
 		this.utilisateurRepository = utilisateurRepository;
 		this.tentativeConnexionService = tentativeConnexionService;
+		this.motDePasseOublieService = motDePasseOublieService;
 		this.tokenAuthService = tokenAuthService;
 		this.jwtService = jwtService;
 		this.passwordEncoder = passwordEncoder;
@@ -55,12 +58,9 @@ public class AuthService {
 			throw new IdentifiantsInvalidesException();
 		}
 
-		tentativeConnexionService.verifierBlocage(utilisateur);
-
-		String hash = utilisateur.getMotDePasse();
-		if (hash == null || !passwordEncoder.matches(requete.motDePasse(), hash)) {
-			tentativeConnexionService.enregistrerEchec(utilisateur);
-			throw new IdentifiantsInvalidesException();
+		// Le mot de passe reçu par email est accepté même si le compte est bloqué.
+		if (!motDePasseOublieService.activer(utilisateur, requete.motDePasse())) {
+			verifierMotDePasseActuel(utilisateur, requete.motDePasse());
 		}
 
 		tentativeConnexionService.reinitialiser(utilisateur);
@@ -76,6 +76,16 @@ public class AuthService {
 	@Transactional
 	public void deconnecter(String jetonRenouvellement) {
 		tokenAuthService.revoquer(jetonRenouvellement);
+	}
+
+	private void verifierMotDePasseActuel(Utilisateur utilisateur, String motDePasse) {
+		tentativeConnexionService.verifierBlocage(utilisateur);
+
+		String hash = utilisateur.getMotDePasse();
+		if (hash == null || !passwordEncoder.matches(motDePasse, hash)) {
+			tentativeConnexionService.enregistrerEchec(utilisateur);
+			throw new IdentifiantsInvalidesException();
+		}
 	}
 
 	private ConnexionResponse construireReponse(Utilisateur utilisateur) {

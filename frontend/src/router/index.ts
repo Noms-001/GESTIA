@@ -12,6 +12,12 @@ const router = createRouter({
       meta: { publique: true },
     },
     {
+      path: '/mot-de-passe-oublie',
+      name: 'mot-de-passe-oublie',
+      component: () => import('../views/MotDePasseOublieView.vue'),
+      meta: { publique: true },
+    },
+    {
       path: '/',
       name: 'home',
       component: HomeView,
@@ -31,7 +37,7 @@ router.beforeEach(async (to) => {
   if (!to.meta.publique && !auth.estConnecte) {
     return { name: 'connexion', query: to.path === '/' ? {} : { redirect: to.fullPath } }
   }
-  if (to.name === 'connexion' && auth.estConnecte) {
+  if (to.meta.publique && auth.estConnecte) {
     return { name: 'home' }
   }
 })

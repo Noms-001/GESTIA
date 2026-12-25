@@ -7,5 +7,8 @@ export const authService = {
 
   rafraichir: () => requete<ConnexionReponse>('/auth/rafraichir', { method: 'POST' }),
 
+  demanderMotDePasse: (matricule: string) =>
+    requete<void>('/auth/mot-de-passe-oublie', { method: 'POST', corps: { matricule } }),
+
   deconnecter: () => requete<void>('/auth/deconnexion', { method: 'POST' }),
 }

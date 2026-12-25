@@ -18,11 +18,16 @@ import java.util.Optional;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
-/** Gère les jetons de renouvellement. À appeler dans la transaction de {@link AuthService}. */
+/**
+ * Gère les jetons de renouvellement et les mots de passe temporaires. À appeler dans la
+ * transaction de {@link AuthService} ou de {@link MotDePasseOublieService}.
+ */
 @Service
 public class TokenAuthService {
 
 	private static final String TYPE_REFRESH = "REFRESH";
+
+	private static final String TYPE_MOT_DE_PASSE = "MOT_DE_PASSE_TEMPORAIRE";
 
 	private static final int TAILLE_JETON_OCTETS = 32;
 
@@ -43,22 +48,11 @@ public class TokenAuthService {
 
 	/** Enregistre un nouveau jeton et retourne sa valeur en clair, à remettre au navigateur. */
 	public String creer(Utilisateur utilisateur) {
-		TypeToken type = typeTokenRepository.findByCode(TYPE_REFRESH)
-			.orElseThrow(() -> new IllegalStateException(
-					"Type de jeton " + TYPE_REFRESH + " absent de la table type_token (voir data.sql)"));
-
 		byte[] octets = new byte[TAILLE_JETON_OCTETS];
 		generateur.nextBytes(octets);
 		String valeur = Base64.getUrlEncoder().withoutPadding().encodeToString(octets);
 
-		LocalDateTime maintenant = LocalDateTime.now();
-		TokenAuth token = new TokenAuth();
-		token.setToken(calculerEmpreinte(valeur));
-		token.setTypeToken(type);
-		token.setUtilisateur(utilisateur);
-		token.setDateCreation(maintenant);
-		token.setDateExpiration(maintenant.plus(dureeValidite));
-		tokenAuthRepository.save(token);
+		enregistrer(utilisateur, TYPE_REFRESH, calculerEmpreinte(valeur), dureeValidite);
 		return valeur;
 	}
 
@@ -72,14 +66,62 @@ public class TokenAuthService {
 		trouverValide(valeur).ifPresent(token -> token.setDateUtilisation(LocalDateTime.now()));
 	}
 
+	public void revoquerSessions(Utilisateur utilisateur) {
+		revoquerTous(utilisateur, TYPE_REFRESH);
+	}
+
+	/** Enregistre le hash du nouveau mot de passe ; les précédents non utilisés sont annulés. */
+	public void remplacerMotDePasseTemporaire(Utilisateur utilisateur, String hash, Duration duree) {
+		revoquerTous(utilisateur, TYPE_MOT_DE_PASSE);
+		enregistrer(utilisateur, TYPE_MOT_DE_PASSE, hash, duree);
+	}
+
+	public Optional<TokenAuth> trouverMotDePasseTemporaire(Utilisateur utilisateur) {
+		return tokenAuthRepository
+			.findByUtilisateurIdAndTypeTokenCodeAndDateUtilisationIsNull(utilisateur.getId(), TYPE_MOT_DE_PASSE)
+			.stream()
+			.filter(this::estValide)
+			.findFirst();
+	}
+
+	public boolean motDePasseTemporaireCreeDepuis(Utilisateur utilisateur, LocalDateTime date) {
+		return tokenAuthRepository.existsByUtilisateurIdAndTypeTokenCodeAndDateCreationAfter(utilisateur.getId(),
+				TYPE_MOT_DE_PASSE, date);
+	}
+
+	private void enregistrer(Utilisateur utilisateur, String codeType, String valeur, Duration duree) {
+		TypeToken type = typeTokenRepository.findByCode(codeType)
+			.orElseThrow(() -> new IllegalStateException(
+					"Type de jeton " + codeType + " absent de la table type_token (voir data.sql)"));
+
+		LocalDateTime maintenant = LocalDateTime.now();
+		TokenAuth token = new TokenAuth();
+		token.setToken(valeur);
+		token.setTypeToken(type);
+		token.setUtilisateur(utilisateur);
+		token.setDateCreation(maintenant);
+		token.setDateExpiration(maintenant.plus(duree));
+		tokenAuthRepository.save(token);
+	}
+
+	private void revoquerTous(Utilisateur utilisateur, String codeType) {
+		LocalDateTime maintenant = LocalDateTime.now();
+		tokenAuthRepository
+			.findByUtilisateurIdAndTypeTokenCodeAndDateUtilisationIsNull(utilisateur.getId(), codeType)
+			.forEach(token -> token.setDateUtilisation(maintenant));
+	}
+
 	private Optional<TokenAuth> trouverValide(String valeur) {
 		if (valeur == null || valeur.isBlank()) {
 			return Optional.empty();
 		}
 		return tokenAuthRepository.findByTokenAndTypeTokenCode(calculerEmpreinte(valeur), TYPE_REFRESH)
-			.filter(token -> token.getDateUtilisation() == null)
-			.filter(token -> token.getDateExpiration() != null
-					&& token.getDateExpiration().isAfter(LocalDateTime.now()));
+			.filter(this::estValide);
+	}
+
+	private boolean estValide(TokenAuth token) {
+		return token.getDateUtilisation() == null && token.getDateExpiration() != null
+				&& token.getDateExpiration().isAfter(LocalDateTime.now());
 	}
 
 	private String calculerEmpreinte(String valeur) {

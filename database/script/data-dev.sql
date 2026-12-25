@@ -1,7 +1,7 @@
 -- ============================================================
 -- COMPTES DE TEST : DEVELOPPEMENT UNIQUEMENT
 -- Ne jamais charger ce fichier en production.
--- Mot de passe des deux comptes : Gestia@2026
+-- Mot de passe des comptes : Gestia@2026
 -- ============================================================
 INSERT INTO poste (nom)
 SELECT 'Poste de test'
@@ -24,5 +24,6 @@ SELECT compte.matricule,
     )
 FROM (
         VALUES ('TEST001', 'Test', 'Actif', 'test.actif@example.com', TRUE),
-            ('TEST002', 'Test', 'Inactif', 'test.inactif@example.com', FALSE)
+            ('TEST002', 'Test', 'Inactif', 'test.inactif@example.com', FALSE),
+            ('TEST003', 'Test', 'Second', 'test.second@example.com', TRUE)
     ) AS compte (matricule, nom, prenom, email, actif) ON CONFLICT (matricule) DO NOTHING;
