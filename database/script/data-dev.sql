@@ -27,3 +27,33 @@ FROM (
             ('TEST002', 'Test', 'Inactif', 'test.inactif@example.com', FALSE),
             ('TEST003', 'Test', 'Second', 'test.second@example.com', TRUE)
     ) AS compte (matricule, nom, prenom, email, actif) ON CONFLICT (matricule) DO NOTHING;
+-- Listes de choix du formulaire de création d'un utilisateur
+INSERT INTO poste (nom)
+SELECT valeur.nom
+FROM (
+        VALUES ('Responsable de service'),
+            ('Agent')
+    ) AS valeur (nom)
+WHERE NOT EXISTS (
+        SELECT 1
+        FROM poste
+        WHERE poste.nom = valeur.nom
+    );
+INSERT INTO departement (code, nom)
+VALUES ('DSI', 'Systèmes d''information'),
+    ('DRH', 'Ressources humaines') ON CONFLICT (code) DO NOTHING;
+INSERT INTO service (nom, id_departement)
+SELECT valeur.nom,
+    departement.id_departement
+FROM (
+        VALUES ('Développement', 'DSI'),
+            ('Support', 'DSI'),
+            ('Recrutement', 'DRH')
+    ) AS valeur (nom, code)
+    JOIN departement ON departement.code = valeur.code
+WHERE NOT EXISTS (
+        SELECT 1
+        FROM service
+        WHERE service.nom = valeur.nom
+            AND service.id_departement = departement.id_departement
+    );

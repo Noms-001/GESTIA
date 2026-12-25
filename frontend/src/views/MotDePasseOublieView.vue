@@ -3,7 +3,10 @@ import { ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import AuthLayout from '@/components/AuthLayout.vue'
 import { authService } from '@/services/authService'
-import { ErreurApi } from '@/services/http'
+import { messageErreur } from '@/services/http'
+import type { Espace } from '@/types/auth'
+
+const props = defineProps<{ espace: Espace }>()
 
 const matricule = ref('')
 const chargement = ref(false)
@@ -22,11 +25,10 @@ async function demander() {
 
   chargement.value = true
   try {
-    await authService.demanderMotDePasse(valeur)
+    await authService.demanderMotDePasse(props.espace, valeur)
     demandeEnvoyee.value = true
   } catch (e) {
-    erreur.value =
-      e instanceof ErreurApi ? e.message : 'Une erreur inattendue est survenue. Réessayez.'
+    erreur.value = messageErreur(e)
   } finally {
     chargement.value = false
   }
@@ -42,7 +44,9 @@ async function demander() {
         Pensez à vérifier les courriers indésirables.
       </p>
       <p>Rien reçu ? Attendez quelques minutes avant de refaire une demande.</p>
-      <RouterLink :to="{ name: 'connexion' }" class="lien">Retour à la connexion</RouterLink>
+      <RouterLink :to="{ name: `${espace}-connexion` }" class="lien"
+        >Retour à la connexion</RouterLink
+      >
     </div>
 
     <form v-else class="formulaire" novalidate :aria-busy="chargement" @submit.prevent="demander">
@@ -73,7 +77,9 @@ async function demander() {
         {{ chargement ? 'Envoi en cours…' : 'Recevoir un nouveau mot de passe' }}
       </button>
 
-      <RouterLink :to="{ name: 'connexion' }" class="lien">Retour à la connexion</RouterLink>
+      <RouterLink :to="{ name: `${espace}-connexion` }" class="lien"
+        >Retour à la connexion</RouterLink
+      >
     </form>
   </AuthLayout>
 </template>

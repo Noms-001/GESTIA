@@ -3,7 +3,7 @@ package com.example.backend.service;
 import com.example.backend.model.TokenAuth;
 import com.example.backend.model.Utilisateur;
 import com.example.backend.repository.UtilisateurRepository;
-import java.security.SecureRandom;
+import com.example.backend.security.Espace;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -25,11 +25,6 @@ public class MotDePasseOublieService {
 
 	private static final int DELAI_PAR_DEFAUT = 2;
 
-	private static final int LONGUEUR = 12;
-
-	/** Sans les caractères faciles à confondre (0/O, 1/l/I). */
-	private static final String CARACTERES = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
-
 	private final UtilisateurRepository utilisateurRepository;
 
 	private final TokenAuthService tokenAuthService;
@@ -40,7 +35,7 @@ public class MotDePasseOublieService {
 
 	private final PasswordEncoder passwordEncoder;
 
-	private final SecureRandom generateur = new SecureRandom();
+	private final GenerateurMotDePasse generateurMotDePasse;
 
 	/**
 	 * Envoie un nouveau mot de passe par email. Asynchrone : la réponse HTTP est identique,
@@ -49,7 +44,7 @@ public class MotDePasseOublieService {
 	 */
 	@Async
 	@Transactional
-	public void demander(String matricule) {
+	public void demander(String matricule, Espace espace) {
 		Utilisateur utilisateur = utilisateurRepository.findByMatriculePourConnexion(matricule.trim())
 			.filter(Utilisateur::isActif)
 			.orElse(null);
@@ -63,10 +58,10 @@ public class MotDePasseOublieService {
 		}
 
 		int validiteMinutes = parametreService.lireEntierPositif(CODE_VALIDITE, VALIDITE_PAR_DEFAUT);
-		String motDePasse = generer();
+		String motDePasse = generateurMotDePasse.generer();
 		tokenAuthService.remplacerMotDePasseTemporaire(utilisateur, passwordEncoder.encode(motDePasse),
 				Duration.ofMinutes(validiteMinutes));
-		emailService.envoyerNouveauMotDePasse(utilisateur, motDePasse, validiteMinutes);
+		emailService.envoyerNouveauMotDePasse(utilisateur, motDePasse, validiteMinutes, espace);
 	}
 
 	/**
@@ -86,14 +81,6 @@ public class MotDePasseOublieService {
 		temporaire.get().setDateUtilisation(maintenant);
 		tokenAuthService.revoquerSessions(utilisateur);
 		return true;
-	}
-
-	private String generer() {
-		StringBuilder motDePasse = new StringBuilder(LONGUEUR);
-		for (int i = 0; i < LONGUEUR; i++) {
-			motDePasse.append(CARACTERES.charAt(generateur.nextInt(CARACTERES.length())));
-		}
-		return motDePasse.toString();
 	}
 
 }

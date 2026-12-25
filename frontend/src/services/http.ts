@@ -1,3 +1,5 @@
+import type { Espace } from '@/types/auth'
+
 const MESSAGE_INDISPONIBLE = 'Le service est momentanément indisponible. Réessayez plus tard.'
 
 export class ErreurApi extends Error {
@@ -10,31 +12,38 @@ export class ErreurApi extends Error {
   }
 }
 
+export function messageErreur(erreur: unknown) {
+  return erreur instanceof ErreurApi
+    ? erreur.message
+    : 'Une erreur inattendue est survenue. Réessayez.'
+}
+
 interface OptionsRequete {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   corps?: unknown
 }
 
-// Le JWT reste en mémoire : il n'est jamais écrit dans le stockage du navigateur.
-let jeton: string | null = null
-let renouvelerSession: (() => Promise<boolean>) | null = null
+// Un JWT par espace, gardé en mémoire : il n'est jamais écrit dans le stockage du navigateur.
+const jetons: Partial<Record<Espace, string>> = {}
+const renouvellements: Partial<Record<Espace, () => Promise<boolean>>> = {}
 
-export function definirJeton(nouveauJeton: string | null) {
-  jeton = nouveauJeton
+export function definirJeton(espace: Espace, jeton: string | undefined) {
+  jetons[espace] = jeton
 }
 
 /** Fonction appelée quand le JWT est refusé ; elle retourne true si un nouveau JWT est disponible. */
-export function definirRenouvellement(fonction: () => Promise<boolean>) {
-  renouvelerSession = fonction
+export function definirRenouvellement(espace: Espace, fonction: () => Promise<boolean>) {
+  renouvellements[espace] = fonction
 }
 
-async function envoyer(chemin: string, { method = 'GET', corps }: OptionsRequete) {
+async function envoyer(espace: Espace, chemin: string, { method = 'GET', corps }: OptionsRequete) {
   const headers = new Headers()
   if (corps !== undefined) headers.set('Content-Type', 'application/json')
+  const jeton = jetons[espace]
   if (jeton) headers.set('Authorization', `Bearer ${jeton}`)
 
   try {
-    return await fetch(`/api${chemin}`, {
+    return await fetch(`/api/${espace}${chemin}`, {
       method,
       headers,
       body: corps === undefined ? undefined : JSON.stringify(corps),
@@ -45,21 +54,31 @@ async function envoyer(chemin: string, { method = 'GET', corps }: OptionsRequete
 }
 
 async function lireMessageErreur(reponse: Response) {
-  if (reponse.status >= 500) return MESSAGE_INDISPONIBLE
+  const messageParDefaut =
+    reponse.status >= 500 ? MESSAGE_INDISPONIBLE : 'La requête a échoué. Réessayez.'
   try {
-    const erreur = (await reponse.json()) as { message?: string }
-    return erreur.message || 'La requête a échoué.'
+    // Seules les erreurs prévues par le backend portent un code ; leur message est affichable.
+    const erreur = (await reponse.json()) as { code?: string; message?: string }
+    return erreur.code && erreur.message ? erreur.message : messageParDefaut
   } catch {
-    return 'La requête a échoué.'
+    return messageParDefaut
   }
 }
 
-export async function requete<T>(chemin: string, options: OptionsRequete = {}): Promise<T> {
-  let reponse = await envoyer(chemin, options)
+export async function requete<T>(
+  espace: Espace,
+  chemin: string,
+  options: OptionsRequete = {},
+): Promise<T> {
+  let reponse = await envoyer(espace, chemin, options)
 
   // JWT expiré : un seul renouvellement, puis la requête est rejouée.
-  if (reponse.status === 401 && !chemin.startsWith('/auth/') && (await renouvelerSession?.())) {
-    reponse = await envoyer(chemin, options)
+  if (
+    reponse.status === 401 &&
+    !chemin.startsWith('/auth/') &&
+    (await renouvellements[espace]?.())
+  ) {
+    reponse = await envoyer(espace, chemin, options)
   }
 
   if (!reponse.ok) throw new ErreurApi(reponse.status, await lireMessageErreur(reponse))

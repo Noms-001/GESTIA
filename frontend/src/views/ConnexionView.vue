@@ -2,10 +2,13 @@
 import { reactive, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AuthLayout from '@/components/AuthLayout.vue'
-import { ErreurApi } from '@/services/http'
+import { messageErreur } from '@/services/http'
 import { useAuthStore } from '@/stores/auth'
+import { LIBELLES_ESPACE, type Espace } from '@/types/auth'
 
-const auth = useAuthStore()
+const props = defineProps<{ espace: Espace }>()
+
+const auth = useAuthStore(props.espace)
 const route = useRoute()
 const router = useRouter()
 
@@ -14,10 +17,11 @@ const motDePasseVisible = ref(false)
 const chargement = ref(false)
 const erreur = ref('')
 
-/** N'accepte qu'un chemin interne, pour ne pas rediriger vers un autre site. */
+/** N'accepte qu'une page du même espace. */
 function destination() {
   const redirect = route.query.redirect
-  return typeof redirect === 'string' && /^\/(?![/\\])/.test(redirect) ? redirect : '/'
+  const racine = `/${props.espace}`
+  return typeof redirect === 'string' && redirect.startsWith(`${racine}/`) ? redirect : racine
 }
 
 async function connecter() {
@@ -36,8 +40,7 @@ async function connecter() {
     await router.replace(destination())
   } catch (e) {
     formulaire.motDePasse = ''
-    erreur.value =
-      e instanceof ErreurApi ? e.message : 'Une erreur inattendue est survenue. Réessayez.'
+    erreur.value = messageErreur(e)
   } finally {
     chargement.value = false
   }
@@ -47,7 +50,8 @@ async function connecter() {
 <template>
   <AuthLayout>
     <form class="formulaire" novalidate :aria-busy="chargement" @submit.prevent="connecter">
-      <h1>Connexion</h1>
+      <h1>{{ LIBELLES_ESPACE[espace] }}</h1>
+      <p>Connectez-vous avec votre matricule.</p>
 
       <p v-if="erreur" id="erreur-connexion" class="message-erreur" role="alert">{{ erreur }}</p>
 
@@ -98,9 +102,10 @@ async function connecter() {
         {{ chargement ? 'Connexion en cours…' : 'Se connecter' }}
       </button>
 
-      <RouterLink :to="{ name: 'mot-de-passe-oublie' }" class="lien"
+      <RouterLink :to="{ name: `${espace}-mot-de-passe-oublie` }" class="lien"
         >Mot de passe oublié ?</RouterLink
       >
+      <RouterLink :to="{ name: 'accueil' }" class="lien">Changer d'espace</RouterLink>
     </form>
   </AuthLayout>
 </template>

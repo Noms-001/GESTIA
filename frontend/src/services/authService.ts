@@ -1,14 +1,15 @@
-import type { ConnexionReponse, Identifiants } from '@/types/auth'
+import type { ConnexionReponse, Espace, Identifiants } from '@/types/auth'
 import { requete } from './http'
 
 export const authService = {
-  connecter: (identifiants: Identifiants) =>
-    requete<ConnexionReponse>('/auth/connexion', { method: 'POST', corps: identifiants }),
+  connecter: (espace: Espace, identifiants: Identifiants) =>
+    requete<ConnexionReponse>(espace, '/auth/connexion', { method: 'POST', corps: identifiants }),
 
-  rafraichir: () => requete<ConnexionReponse>('/auth/rafraichir', { method: 'POST' }),
+  rafraichir: (espace: Espace) =>
+    requete<ConnexionReponse>(espace, '/auth/rafraichir', { method: 'POST' }),
 
-  demanderMotDePasse: (matricule: string) =>
-    requete<void>('/auth/mot-de-passe-oublie', { method: 'POST', corps: { matricule } }),
+  demanderMotDePasse: (espace: Espace, matricule: string) =>
+    requete<void>(espace, '/auth/mot-de-passe-oublie', { method: 'POST', corps: { matricule } }),
 
-  deconnecter: () => requete<void>('/auth/deconnexion', { method: 'POST' }),
+  deconnecter: (espace: Espace) => requete<void>(espace, '/auth/deconnexion', { method: 'POST' }),
 }

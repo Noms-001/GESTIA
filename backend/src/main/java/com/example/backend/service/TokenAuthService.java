@@ -6,6 +6,7 @@ import com.example.backend.model.TypeToken;
 import com.example.backend.model.Utilisateur;
 import com.example.backend.repository.TokenAuthRepository;
 import com.example.backend.repository.TypeTokenRepository;
+import com.example.backend.security.Espace;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -24,8 +25,6 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class TokenAuthService {
-
-	private static final String TYPE_REFRESH = "REFRESH";
 
 	private static final String TYPE_MOT_DE_PASSE = "MOT_DE_PASSE_TEMPORAIRE";
 
@@ -47,27 +46,36 @@ public class TokenAuthService {
 	}
 
 	/** Enregistre un nouveau jeton et retourne sa valeur en clair, à remettre au navigateur. */
-	public String creer(Utilisateur utilisateur) {
+	public String creer(Utilisateur utilisateur, Espace espace) {
 		byte[] octets = new byte[TAILLE_JETON_OCTETS];
 		generateur.nextBytes(octets);
 		String valeur = Base64.getUrlEncoder().withoutPadding().encodeToString(octets);
 
-		enregistrer(utilisateur, TYPE_REFRESH, calculerEmpreinte(valeur), dureeValidite);
+		enregistrer(utilisateur, espace.typeToken(), calculerEmpreinte(valeur), dureeValidite);
 		return valeur;
 	}
 
-	public Utilisateur trouverUtilisateur(String valeur) {
-		return trouverValide(valeur).map(TokenAuth::getUtilisateur)
+	public Utilisateur trouverUtilisateur(String valeur, Espace espace) {
+		return trouverValide(valeur, espace).map(TokenAuth::getUtilisateur)
 			.filter(Utilisateur::isActif)
 			.orElseThrow(SessionInvalideException::new);
 	}
 
-	public void revoquer(String valeur) {
-		trouverValide(valeur).ifPresent(token -> token.setDateUtilisation(LocalDateTime.now()));
+	public void revoquer(String valeur, Espace espace) {
+		trouverValide(valeur, espace).ifPresent(token -> token.setDateUtilisation(LocalDateTime.now()));
 	}
 
+	/** Ferme les sessions de l'utilisateur dans tous les espaces. */
 	public void revoquerSessions(Utilisateur utilisateur) {
-		revoquerTous(utilisateur, TYPE_REFRESH);
+		for (Espace espace : Espace.values()) {
+			revoquerTous(utilisateur, espace.typeToken());
+		}
+	}
+
+	/** Ferme les sessions et annule le mot de passe temporaire éventuel. */
+	public void revoquerTousLesAcces(Utilisateur utilisateur) {
+		revoquerSessions(utilisateur);
+		revoquerTous(utilisateur, TYPE_MOT_DE_PASSE);
 	}
 
 	/** Enregistre le hash du nouveau mot de passe ; les précédents non utilisés sont annulés. */
@@ -111,11 +119,11 @@ public class TokenAuthService {
 			.forEach(token -> token.setDateUtilisation(maintenant));
 	}
 
-	private Optional<TokenAuth> trouverValide(String valeur) {
+	private Optional<TokenAuth> trouverValide(String valeur, Espace espace) {
 		if (valeur == null || valeur.isBlank()) {
 			return Optional.empty();
 		}
-		return tokenAuthRepository.findByTokenAndTypeTokenCode(calculerEmpreinte(valeur), TYPE_REFRESH)
+		return tokenAuthRepository.findByTokenAndTypeTokenCode(calculerEmpreinte(valeur), espace.typeToken())
 			.filter(this::estValide);
 	}
 

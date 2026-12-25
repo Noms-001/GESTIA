@@ -7,6 +7,7 @@ import com.example.backend.exception.CompteBloqueException;
 import com.example.backend.exception.IdentifiantsInvalidesException;
 import com.example.backend.model.Utilisateur;
 import com.example.backend.repository.UtilisateurRepository;
+import com.example.backend.security.Espace;
 import java.time.LocalDateTime;
 import java.util.UUID;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -49,7 +50,7 @@ public class AuthService {
 
 	// Sans noRollbackFor, l'exception annulerait l'enregistrement de l'échec.
 	@Transactional(noRollbackFor = { IdentifiantsInvalidesException.class, CompteBloqueException.class })
-	public Session connecter(ConnexionRequest requete) {
+	public Session connecter(ConnexionRequest requete, Espace espace) {
 		Utilisateur utilisateur = utilisateurRepository.findByMatriculePourConnexion(requete.matricule().trim())
 			.filter(Utilisateur::isActif)
 			.orElse(null);
@@ -65,17 +66,17 @@ public class AuthService {
 
 		tentativeConnexionService.reinitialiser(utilisateur);
 		utilisateur.setDateDerniereConnexion(LocalDateTime.now());
-		return new Session(construireReponse(utilisateur), tokenAuthService.creer(utilisateur));
+		return new Session(construireReponse(utilisateur, espace), tokenAuthService.creer(utilisateur, espace));
 	}
 
 	@Transactional(readOnly = true)
-	public ConnexionResponse rafraichir(String jetonRenouvellement) {
-		return construireReponse(tokenAuthService.trouverUtilisateur(jetonRenouvellement));
+	public ConnexionResponse rafraichir(String jetonRenouvellement, Espace espace) {
+		return construireReponse(tokenAuthService.trouverUtilisateur(jetonRenouvellement, espace), espace);
 	}
 
 	@Transactional
-	public void deconnecter(String jetonRenouvellement) {
-		tokenAuthService.revoquer(jetonRenouvellement);
+	public void deconnecter(String jetonRenouvellement, Espace espace) {
+		tokenAuthService.revoquer(jetonRenouvellement, espace);
 	}
 
 	private void verifierMotDePasseActuel(Utilisateur utilisateur, String motDePasse) {
@@ -88,8 +89,9 @@ public class AuthService {
 		}
 	}
 
-	private ConnexionResponse construireReponse(Utilisateur utilisateur) {
-		return new ConnexionResponse(jwtService.generer(utilisateur), UtilisateurConnecteResponse.depuis(utilisateur));
+	private ConnexionResponse construireReponse(Utilisateur utilisateur, Espace espace) {
+		return new ConnexionResponse(jwtService.generer(utilisateur, espace),
+				UtilisateurConnecteResponse.depuis(utilisateur));
 	}
 
 }

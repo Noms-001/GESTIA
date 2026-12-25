@@ -2,6 +2,7 @@
 @import './formulaire.css';
 
 input,
+select,
 button {
   color: inherit;
   font: inherit;
@@ -15,6 +16,17 @@ button {
 :disabled {
   cursor: not-allowed;
   opacity: 0.7;
+}
+
+h1 {
+  font-size: 1.5rem;
+}
+
+.message-succes {
+  padding: 0.75rem 1rem;
+  color: var(--color-success);
+  background: var(--color-success-background);
+  border-radius: var(--radius);
 }
 
 .message-erreur {

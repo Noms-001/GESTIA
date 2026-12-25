@@ -1,6 +1,7 @@
 package com.example.backend.exception;
 
 import com.example.backend.dto.ErreurResponse;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -11,6 +12,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @RestControllerAdvice
+@Slf4j
 public class GlobalExceptionHandler {
 
 	@ExceptionHandler(IdentifiantsInvalidesException.class)
@@ -30,6 +32,31 @@ public class GlobalExceptionHandler {
 		return ResponseEntity.status(HttpStatus.LOCKED)
 			.header(HttpHeaders.RETRY_AFTER, String.valueOf(exception.getSecondesRestantes()))
 			.body(new ErreurResponse("COMPTE_BLOQUE", exception.getMessage()));
+	}
+
+	@ExceptionHandler(ConflitException.class)
+	@ResponseStatus(HttpStatus.CONFLICT)
+	public ErreurResponse gererConflit(ConflitException exception) {
+		return new ErreurResponse("CONFLIT", exception.getMessage());
+	}
+
+	@ExceptionHandler(DonneesInvalidesException.class)
+	@ResponseStatus(HttpStatus.BAD_REQUEST)
+	public ErreurResponse gererDonneesInvalides(DonneesInvalidesException exception) {
+		return new ErreurResponse("DONNEES_INVALIDES", exception.getMessage());
+	}
+
+	@ExceptionHandler(RessourceIntrouvableException.class)
+	@ResponseStatus(HttpStatus.NOT_FOUND)
+	public ErreurResponse gererRessourceIntrouvable(RessourceIntrouvableException exception) {
+		return new ErreurResponse("RESSOURCE_INTROUVABLE", exception.getMessage());
+	}
+
+	@ExceptionHandler(EnvoiEmailException.class)
+	@ResponseStatus(HttpStatus.BAD_GATEWAY)
+	public ErreurResponse gererEnvoiEmail(EnvoiEmailException exception) {
+		log.error("Échec de l'envoi d'un email", exception);
+		return new ErreurResponse("ENVOI_EMAIL", exception.getMessage());
 	}
 
 	@ExceptionHandler(MethodArgumentNotValidException.class)

@@ -41,6 +41,11 @@ VALUES (
         'Permet de renouveler le JWT d''accès sans ressaisir le mot de passe.'
     ),
     (
+        'REFRESH_ADMIN',
+        'Jeton de renouvellement (espace administratif)',
+        'Session de l''espace administratif, distincte de l''espace professionnel.'
+    ),
+    (
         'MOT_DE_PASSE_TEMPORAIRE',
         'Mot de passe envoyé par email',
         'Hash du nouveau mot de passe, activé à la première connexion.'

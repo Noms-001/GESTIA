@@ -1,3 +1,10 @@
+export type Espace = 'pro' | 'admin'
+
+export const LIBELLES_ESPACE: Record<Espace, string> = {
+  pro: 'Espace professionnel',
+  admin: 'Espace administratif',
+}
+
 export interface Identifiants {
   matricule: string
   motDePasse: string
