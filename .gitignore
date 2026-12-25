@@ -1,0 +1,28 @@
+# Backend
+target/
+*.class
+
+# Frontend
+node_modules/
+dist/
+
+# Environnement
+.env
+.env.*
+!.env.example
+
+# IDE
+.idea/
+.vscode/
+
+# Logs
+*.log
+
+# OS
+.DS_Store
+
+# Docker
+postgres_data/
+
+# Fichiers temporaires
+*.tmp
