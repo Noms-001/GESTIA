@@ -1,23 +1,86 @@
-import { createRouter, createWebHistory } from 'vue-router'
-import HomeView from '../views/HomeView.vue'
+import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
+import type { Espace } from '@/types/auth'
+import AccueilView from '../views/AccueilView.vue'
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    /** Espace auquel appartient la page ; absent pour l'accueil général. */
+    espace?: Espace
+    /** Accessible sans être connecté. */
+    publique?: boolean
+  }
+}
+
+/** Écrans d'authentification, communs aux deux espaces. */
+function routesAuthentification(espace: Espace): RouteRecordRaw[] {
+  return [
+    {
+      path: `/${espace}/connexion`,
+      name: `${espace}-connexion`,
+      component: () => import('../views/ConnexionView.vue'),
+      props: { espace },
+      meta: { espace, publique: true },
+    },
+    {
+      path: `/${espace}/mot-de-passe-oublie`,
+      name: `${espace}-mot-de-passe-oublie`,
+      component: () => import('../views/MotDePasseOublieView.vue'),
+      props: { espace },
+      meta: { espace, publique: true },
+    },
+  ]
+}
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
     {
       path: '/',
-      name: 'home',
-      component: HomeView,
+      name: 'accueil',
+      component: AccueilView,
+      meta: { publique: true },
+    },
+    ...routesAuthentification('pro'),
+    {
+      path: '/pro',
+      name: 'pro-accueil',
+      component: () => import('../views/HomeView.vue'),
+      meta: { espace: 'pro' },
+    },
+    ...routesAuthentification('admin'),
+    {
+      path: '/admin',
+      name: 'admin-accueil',
+      redirect: { name: 'admin-utilisateurs' },
     },
     {
-      path: '/about',
-      name: 'about',
-      // route level code-splitting
-      // this generates a separate chunk (About.[hash].js) for this route
-      // which is lazy-loaded when the route is visited.
-      component: () => import('../views/AboutView.vue'),
+      path: '/admin/utilisateurs',
+      name: 'admin-utilisateurs',
+      component: () => import('../views/UtilisateursView.vue'),
+      meta: { espace: 'admin' },
+    },
+    {
+      path: '/:chemin(.*)*',
+      redirect: { name: 'accueil' },
     },
   ],
+})
+
+// Seule la session de l'espace visité compte : celle de l'autre espace ne donne aucun accès.
+router.beforeEach(async (to) => {
+  const { espace, publique } = to.meta
+  if (!espace) return
+
+  const auth = useAuthStore(espace)
+  await auth.initialiser()
+
+  if (!publique && !auth.estConnecte) {
+    return { name: `${espace}-connexion`, query: { redirect: to.fullPath } }
+  }
+  if (publique && auth.estConnecte) {
+    return { name: `${espace}-accueil` }
+  }
 })
 
 export default router

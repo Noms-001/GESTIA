@@ -1,9 +1,13 @@
 <script setup lang="ts">
-import TheWelcome from '../components/TheWelcome.vue'
+import EspaceLayout from '@/components/EspaceLayout.vue'
+import { useAuthStore } from '@/stores/auth'
+
+const auth = useAuthStore('pro')
 </script>
 
 <template>
-  <main>
-    <TheWelcome />
-  </main>
+  <EspaceLayout espace="pro">
+    <h1>Bienvenue, {{ auth.utilisateur?.prenom }} {{ auth.utilisateur?.nom }}</h1>
+    <p>Matricule : {{ auth.utilisateur?.matricule }}</p>
+  </EspaceLayout>
 </template>
