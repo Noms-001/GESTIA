@@ -52,6 +52,10 @@ const formulaire = reactive({
   designation: origine?.designation ?? '',
   idType: origine?.type?.id ?? null,
   idSite: origine?.site?.id ?? null,
+  idPriorite:
+    origine?.priorite?.id ??
+    props.referentiels.priorites.find((p) => p.code === 'NORMALE')?.id ??
+    null,
   sousActivites: (origine?.sousActivites ?? []).map((s) => ({ ...s })) as SousActivite[],
   resultats: (origine?.resultats ?? []).map((r) => ({ ...r })) as Resultat[],
   indicateurs: [...(origine?.indicateurs ?? [])] as Indicateur[],
@@ -63,6 +67,7 @@ function avecActuel<T extends { id: number }>(options: T[], actuel: T | null | u
 }
 const types = computed(() => avecActuel(props.referentiels.types, origine?.type))
 const sites = computed(() => avecActuel(props.referentiels.sites, origine?.site))
+const priorites = computed(() => avecActuel(props.referentiels.priorites, origine?.priorite))
 const services = computed(() => avecActuel(props.referentiels.services, origine?.service))
 const annees = computed(() =>
   origine && !props.referentiels.annees.includes(origine.annee)
@@ -240,7 +245,7 @@ async function enregistrer(continuer = false) {
   }
 }
 
-/** Garde le contexte (plan, année, service, objectif, type, site) pour l'activité suivante. */
+/** Garde le contexte (plan, année, service, objectif, type, site, priorité) pour l'activité suivante. */
 async function recommencer(creee: Activite) {
   formulaire.designation = ''
   formulaire.sousActivites = []
@@ -446,6 +451,14 @@ onBeforeUnmount(() => {
             <option v-for="site in sites" :key="site.id" :value="site.id">{{ site.nom }}</option>
           </select>
         </div>
+        <div class="champ">
+          <label for="activite-priorite">Priorité *</label>
+          <select id="activite-priorite" v-model="formulaire.idPriorite">
+            <option v-for="priorite in priorites" :key="priorite.id" :value="priorite.id">
+              {{ priorite.nom }}
+            </option>
+          </select>
+        </div>
       </div>
     </section>
 
@@ -545,21 +558,16 @@ onBeforeUnmount(() => {
 
 .grille {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 1rem;
 }
 
 .grille > * {
-  grid-column: span 2;
   min-width: 0;
 }
 
 .grille > .ligne {
   grid-column: 1 / -1;
-}
-
-.grille > .ligne ~ .champ:not(.ligne) {
-  grid-column: span 3;
 }
 
 .libelle {
@@ -608,8 +616,7 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 800px) {
-  .grille > *,
-  .grille > .ligne ~ .champ:not(.ligne) {
+  .grille > * {
     grid-column: 1 / -1;
   }
 

@@ -8,6 +8,9 @@
       <li>
         <RouterLink :to="{ name: 'pro-brouillons' }">Mes brouillons</RouterLink>
       </li>
+      <li>
+        <RouterLink :to="{ name: 'pro-activites' }">Liste des activités</RouterLink>
+      </li>
     </ul>
   </nav>
 </template>

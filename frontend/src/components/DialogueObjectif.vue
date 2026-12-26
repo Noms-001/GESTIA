@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import DialogueCreation from '@/components/DialogueCreation.vue'
+import DialogueAction from '@/components/DialogueAction.vue'
 import { activiteService } from '@/services/activiteService'
 import type { Objectif } from '@/types/activite'
 
@@ -24,8 +24,9 @@ async function enregistrer() {
 </script>
 
 <template>
-  <DialogueCreation
+  <DialogueAction
     titre="Nouvel objectif spécifique"
+    action="Créer"
     :enregistrer="enregistrer"
     @fermer="emit('fermer')"
   >
@@ -45,5 +46,5 @@ async function enregistrer() {
         pattern=".*\S.*"
       />
     </div>
-  </DialogueCreation>
+  </DialogueAction>
 </template>

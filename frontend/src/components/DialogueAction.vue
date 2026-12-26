@@ -2,8 +2,8 @@
 import { onMounted, ref, useId, useTemplateRef } from 'vue'
 import { messageErreur } from '@/services/http'
 
-/** Fenêtre de création rapide : ouverte dès son affichage, fermée après l'enregistrement. */
-const props = defineProps<{ titre: string; enregistrer: () => Promise<void> }>()
+/** Fenêtre de saisie rapide ou de confirmation : ouverte dès son affichage, fermée après l'enregistrement. */
+const props = defineProps<{ titre: string; action: string; enregistrer: () => Promise<void> }>()
 const emit = defineEmits<{ fermer: [] }>()
 
 const dialogue = useTemplateRef<HTMLDialogElement>('dialogue')
@@ -39,7 +39,7 @@ async function valider() {
         <div class="actions">
           <button type="button" class="secondaire" @click="dialogue?.close()">Annuler</button>
           <button type="submit" class="valider" :disabled="chargement">
-            {{ chargement ? 'Création…' : 'Créer' }}
+            {{ chargement ? 'Enregistrement…' : action }}
           </button>
         </div>
       </form>

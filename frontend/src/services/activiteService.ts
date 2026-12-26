@@ -3,6 +3,7 @@ import type {
   ActiviteResume,
   EnregistrementActivite,
   Indicateur,
+  ListeActivites,
   Numero,
   Objectif,
   ReferentielsActivite,
@@ -20,6 +21,15 @@ export const activiteService = {
     ),
 
   listerBrouillons: () => requete<ActiviteResume[]>('pro', '/activites/brouillons'),
+
+  lister: (pta: boolean, filtres: Record<string, string>, page: number) => {
+    const parametres = new URLSearchParams({ pta: String(pta), page: String(page) })
+    for (const [nom, valeur] of Object.entries(filtres)) if (valeur) parametres.set(nom, valeur)
+    return requete<ListeActivites>('pro', `/activites?${parametres}`)
+  },
+
+  changerPriorite: (id: number, idPriorite: number) =>
+    requete<void>('pro', `/activites/${id}/priorite`, { method: 'PATCH', corps: { idPriorite } }),
 
   consulter: (id: number) => requete<Activite>('pro', `/activites/${id}`),
 

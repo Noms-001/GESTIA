@@ -67,6 +67,11 @@ public class Activite {
 	@JoinColumn(name = "id_site")
 	private Site site;
 
+	/** Absente pour une sous-activité. */
+	@ManyToOne(fetch = FetchType.LAZY)
+	@JoinColumn(name = "id_priorite")
+	private Priorite priorite;
+
 	@ManyToOne(fetch = FetchType.LAZY, optional = false)
 	@JoinColumn(name = "id_service", nullable = false)
 	private ServiceDepartement service;

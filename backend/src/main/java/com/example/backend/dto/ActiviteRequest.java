@@ -32,6 +32,9 @@ public record ActiviteRequest(
 
 		Integer idSite,
 
+		@NotNull(message = "La priorité est obligatoire.")
+		Integer idPriorite,
+
 		@NotNull(message = "La liste des sous-activités est obligatoire.")
 		List<@Valid @NotNull SousActivite> sousActivites,
 

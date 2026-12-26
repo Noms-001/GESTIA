@@ -19,6 +19,6 @@ watch(
 </script>
 
 <template>
-  <!-- La clé évite de réutiliser un formulaire rempli quand on change d'espace. -->
-  <RouterView :key="route.meta.espace" />
+  <!-- La clé évite de garder la saisie d'une page dans une autre qui utilise la même vue. -->
+  <RouterView :key="route.path" />
 </template>

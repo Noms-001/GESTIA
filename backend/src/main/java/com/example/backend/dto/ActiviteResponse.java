@@ -8,7 +8,7 @@ import java.util.List;
 /** Détail d'une activité principale. */
 public record ActiviteResponse(Integer id, String code, String reference, String designation, boolean pta, int annee,
 		StatutActuel statut, boolean modifiable, Option service, ObjectifResponse objectif, Option type, Option site,
-		LocalDate dateDebutPrevue, LocalDate dateFinPrevue, String creePar, LocalDateTime dateCreation,
+		PrioriteResponse priorite, LocalDate dateDebutPrevue, LocalDate dateFinPrevue, String creePar, LocalDateTime dateCreation,
 		List<SousActivite> sousActivites, List<Resultat> resultats, List<IndicateurResponse> indicateurs) {
 
 	public record StatutActuel(String code, String libelle) {

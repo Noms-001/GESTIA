@@ -3,6 +3,9 @@ package com.example.backend.controller;
 import com.example.backend.dto.ActiviteRequest;
 import com.example.backend.dto.ActiviteResponse;
 import com.example.backend.dto.ActiviteResumeResponse;
+import com.example.backend.dto.ChangementPrioriteRequest;
+import com.example.backend.dto.FiltreActivites;
+import com.example.backend.dto.ListeActivitesResponse;
 import com.example.backend.dto.NumeroResponse;
 import com.example.backend.dto.ReferentielsActiviteResponse;
 import com.example.backend.service.ActiviteService;
@@ -13,6 +16,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -43,6 +47,19 @@ public class ActiviteController {
 	@GetMapping("/brouillons")
 	public List<ActiviteResumeResponse> listerBrouillons(Authentication authentification) {
 		return activiteService.listerBrouillons(authentification.getName());
+	}
+
+	@GetMapping
+	public ListeActivitesResponse lister(FiltreActivites filtre, @RequestParam(defaultValue = "0") int page,
+			Authentication authentification) {
+		return activiteService.lister(filtre, page, authentification.getName());
+	}
+
+	@PatchMapping("/{id}/priorite")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void changerPriorite(@PathVariable Integer id, @Valid @RequestBody ChangementPrioriteRequest requete,
+			Authentication authentification) {
+		activiteService.changerPriorite(id, requete.idPriorite(), authentification.getName());
 	}
 
 	@GetMapping("/{id}")

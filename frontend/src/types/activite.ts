@@ -11,6 +11,7 @@ export interface Objectif {
   id: number
   code: string
   designation: string
+  annee: number
 }
 
 export interface Indicateur {
@@ -26,10 +27,16 @@ export interface Numero {
   reference: string | null
 }
 
+export interface Priorite extends Option {
+  code: string
+}
+
 export interface ReferentielsActivite {
   types: Option[]
   sites: Option[]
   services: Option[]
+  /** De la plus urgente à la moins urgente. */
+  priorites: Priorite[]
   /** Nul si l'utilisateur doit choisir le service. */
   idServiceUtilisateur: number | null
   annees: number[]
@@ -61,6 +68,33 @@ export interface ActiviteResume {
   dateFinPrevue: string | null
 }
 
+/** Ligne de la liste des activités PTA ou hors PTA. */
+export interface ActiviteSuivi {
+  id: number
+  code: string
+  reference: string | null
+  designation: string
+  type: string | null
+  service: string
+  idPriorite: number | null
+  codeStatut: string
+  statut: string
+  dateDebutPrevue: string | null
+  dateFinPrevue: string | null
+}
+
+export interface ListeActivites {
+  activites: ActiviteSuivi[]
+  page: number
+  pages: number
+  resultats: number
+  /** Nombre par statut selon tous les filtres, sauf le statut. */
+  statuts: { code: string; libelle: string; nombre: number }[]
+  annees: number[]
+  /** Vide hors PTA. */
+  objectifs: Objectif[]
+}
+
 export interface Activite {
   id: number
   code: string
@@ -74,6 +108,7 @@ export interface Activite {
   objectif: Objectif | null
   type: Option | null
   site: Option | null
+  priorite: Priorite | null
   dateDebutPrevue: string | null
   dateFinPrevue: string | null
   creePar: string
@@ -91,6 +126,7 @@ export interface EnregistrementActivite {
   designation: string
   idType: number | null
   idSite: number | null
+  idPriorite: number | null
   sousActivites: Omit<SousActivite, 'code'>[]
   resultats: Resultat[]
   idsIndicateurs: number[]

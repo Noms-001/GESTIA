@@ -3,9 +3,14 @@ package com.example.backend.service;
 import com.example.backend.dto.ActiviteRequest;
 import com.example.backend.dto.ActiviteResponse;
 import com.example.backend.dto.ActiviteResumeResponse;
+import com.example.backend.dto.ActiviteSuiviResponse;
+import com.example.backend.dto.FiltreActivites;
 import com.example.backend.dto.IndicateurResponse;
+import com.example.backend.dto.ListeActivitesResponse;
+import com.example.backend.dto.ListeActivitesResponse.NombreParStatut;
 import com.example.backend.dto.NumeroResponse;
 import com.example.backend.dto.ObjectifResponse;
+import com.example.backend.dto.PrioriteResponse;
 import com.example.backend.dto.ReferentielsActiviteResponse;
 import com.example.backend.dto.ReferentielsResponse.Option;
 import com.example.backend.exception.ConflitException;
@@ -15,14 +20,17 @@ import com.example.backend.model.Activite;
 import com.example.backend.model.HistoriqueActivite;
 import com.example.backend.model.Indicateur;
 import com.example.backend.model.ObjectifSpecifique;
+import com.example.backend.model.Priorite;
 import com.example.backend.model.ResultatIntermediaire;
 import com.example.backend.model.ServiceDepartement;
 import com.example.backend.model.Site;
 import com.example.backend.model.TypeActivite;
 import com.example.backend.model.Utilisateur;
 import com.example.backend.repository.ActiviteRepository;
+import com.example.backend.repository.ActiviteRepository.NombreStatut;
 import com.example.backend.repository.IndicateurRepository;
 import com.example.backend.repository.ObjectifSpecifiqueRepository;
+import com.example.backend.repository.PrioriteRepository;
 import com.example.backend.repository.SiteRepository;
 import com.example.backend.repository.StatutRepository;
 import com.example.backend.repository.TypeActiviteRepository;
@@ -30,14 +38,20 @@ import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Activités de l'utilisateur connecté : il ne voit et ne modifie que celles qu'il a créées. */
+/**
+ * Activités de l'utilisateur connecté. Il est seul à voir et modifier celles qu'il a créées
+ * tant qu'elles ne sont pas validées ; ensuite, elles sont suivies par tout son périmètre.
+ */
 @Service
 @RequiredArgsConstructor
 public class ActiviteService {
@@ -46,6 +60,12 @@ public class ActiviteService {
 
 	/** Tant qu'elle n'est pas validée, une activité peut être modifiée ou supprimée. */
 	private static final Set<String> STATUTS_MODIFIABLES = Set.of(BROUILLON, "EN_ATTENTE_VALIDATION", "REJETEE");
+
+	/** Statuts d'une activité validée, dans l'ordre des compteurs de la liste. */
+	private static final List<String> STATUTS_SUIVIS = List.of("NON_COMMENCEE", "EN_COURS", "TERMINEE", "ANNULEE",
+			"SUSPENDUE", "REPORTEE");
+
+	private static final int TAILLE_PAGE = 10;
 
 	private final ActiviteRepository activiteRepository;
 
@@ -56,6 +76,8 @@ public class ActiviteService {
 	private final SiteRepository siteRepository;
 
 	private final IndicateurRepository indicateurRepository;
+
+	private final PrioriteRepository prioriteRepository;
 
 	private final StatutRepository statutRepository;
 
@@ -70,6 +92,7 @@ public class ActiviteService {
 				typeActiviteRepository.findByActifTrueOrderByDesignation().stream().map(this::option).toList(),
 				siteRepository.findByActifTrueOrderByNom().stream().map(this::option).toList(),
 				perimetreService.servicesAutorises(utilisateur).stream().map(this::option).toList(),
+				prioriteRepository.findByActifTrueOrderByOrdre().stream().map(PrioriteResponse::depuis).toList(),
 				utilisateur.getService() == null ? null : utilisateur.getService().getId(),
 				perimetreService.anneesAutorisees());
 	}
@@ -91,10 +114,45 @@ public class ActiviteService {
 			.toList();
 	}
 
+	/** Activités validées du périmètre de l'utilisateur, avec leur nombre par statut. */
+	@Transactional(readOnly = true)
+	public ListeActivitesResponse lister(FiltreActivites filtre, int page, String matricule) {
+		List<Integer> services = idsServicesAutorises(matricule);
+		List<String> statuts = filtre.statut().isEmpty() ? STATUTS_SUIVIS
+				: STATUTS_SUIVIS.stream().filter(filtre.statut()::equals).toList();
+		Page<ActiviteSuiviResponse> resultats = activiteRepository.findSuivi(filtre, services, statuts,
+				PageRequest.of(Math.max(page, 0), TAILLE_PAGE));
+
+		Map<String, Long> nombres = activiteRepository.compterParStatut(filtre, services, STATUTS_SUIVIS)
+			.stream()
+			.collect(Collectors.toMap(NombreStatut::getCode, NombreStatut::getNombre));
+		List<NombreParStatut> compteurs = statutRepository.findByCodeIn(STATUTS_SUIVIS)
+			.stream()
+			.sorted(Comparator.comparingInt(statut -> STATUTS_SUIVIS.indexOf(statut.getCode())))
+			.map(statut -> new NombreParStatut(statut.getCode(), statut.getLibelle(),
+					nombres.getOrDefault(statut.getCode(), 0L)))
+			.toList();
+		return new ListeActivitesResponse(resultats.getContent(), resultats.getNumber(), resultats.getTotalPages(),
+				resultats.getTotalElements(), compteurs,
+				activiteRepository.findAnnees(filtre.pta(), services).stream().map(Integer::valueOf).toList(),
+				activiteRepository.findObjectifs(filtre.pta(), services)
+					.stream()
+					.map(ObjectifResponse::depuis)
+					.toList());
+	}
+
+	@Transactional
+	public void changerPriorite(Integer id, Integer idPriorite, String matricule) {
+		Activite activite = activiteRepository.findByIdPourModification(id)
+			.filter(trouvee -> estVisible(trouvee, matricule))
+			.orElseThrow(this::introuvable);
+		activite.setPriorite(trouverPriorite(idPriorite));
+	}
+
 	@Transactional(readOnly = true)
 	public ActiviteResponse consulter(Integer id, String matricule) {
 		return activiteRepository.findById(id)
-			.filter(activite -> estCreateur(activite, matricule))
+			.filter(activite -> estVisible(activite, matricule))
 			.map(this::reponse)
 			.orElseThrow(this::introuvable);
 	}
@@ -160,6 +218,25 @@ public class ActiviteService {
 				&& activite.getHistoriques().getFirst().getUtilisateur().getMatricule().equals(matricule);
 	}
 
+	private boolean estVisible(Activite activite, String matricule) {
+		return estCreateur(activite, matricule) || activite.getParent() == null && !activite.getHistoriques().isEmpty()
+				&& STATUTS_SUIVIS.contains(activite.getHistoriques().getLast().getStatut().getCode())
+				&& idsServicesAutorises(matricule).contains(activite.getService().getId());
+	}
+
+	private List<Integer> idsServicesAutorises(String matricule) {
+		return perimetreService.servicesAutorises(perimetreService.utilisateur(matricule))
+			.stream()
+			.map(ServiceDepartement::getId)
+			.toList();
+	}
+
+	private Priorite trouverPriorite(Integer id) {
+		return prioriteRepository.findById(id)
+			.filter(Priorite::isActif)
+			.orElseThrow(() -> new DonneesInvalidesException("La priorité sélectionnée n'est pas disponible."));
+	}
+
 	private boolean estModifiable(Activite activite) {
 		return STATUTS_MODIFIABLES.contains(activite.getHistoriques().getLast().getStatut().getCode());
 	}
@@ -206,6 +283,9 @@ public class ActiviteService {
 			activite.setType(typeActiviteRepository.findById(requete.idType())
 				.filter(TypeActivite::isActif)
 				.orElseThrow(() -> new DonneesInvalidesException("Le type d'activité n'est pas disponible.")));
+		}
+		if (activite.getPriorite() == null || !activite.getPriorite().getId().equals(requete.idPriorite())) {
+			activite.setPriorite(trouverPriorite(requete.idPriorite()));
 		}
 		if (requete.idSite() == null) {
 			activite.setSite(null);
@@ -330,7 +410,9 @@ public class ActiviteService {
 				option(activite.getService()),
 				activite.getObjectif() == null ? null : ObjectifResponse.depuis(activite.getObjectif()),
 				activite.getType() == null ? null : option(activite.getType()),
-				activite.getSite() == null ? null : option(activite.getSite()), activite.getDateDebutPrevue(),
+				activite.getSite() == null ? null : option(activite.getSite()),
+				activite.getPriorite() == null ? null : PrioriteResponse.depuis(activite.getPriorite()),
+				activite.getDateDebutPrevue(),
 				activite.getDateFinPrevue(),
 				creation.getUtilisateur().getPrenom() + " " + creation.getUtilisateur().getNom(),
 				creation.getDateChangement(),

@@ -143,6 +143,8 @@ CREATE TABLE priorite (
     date_creation TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     date_desactivation TIMESTAMP,
     libelle VARCHAR(100) NOT NULL,
+    -- Rang dans les listes : 1 pour la plus urgente
+    ordre INTEGER NOT NULL UNIQUE,
     CONSTRAINT chk_priorite_code CHECK (length(btrim(code)) > 0),
     CONSTRAINT chk_priorite_libelle CHECK (length(btrim(libelle)) > 0),
     CONSTRAINT chk_priorite_desactivation CHECK (

@@ -80,3 +80,8 @@ WHERE NOT EXISTS (
         WHERE service.nom = valeur.nom
             AND service.id_departement = departement.id_departement
     );
+INSERT INTO priorite (code, libelle, ordre)
+VALUES ('CRITIQUE', 'Critique', 1),
+    ('HAUTE', 'Haute', 2),
+    ('NORMALE', 'Normale', 3),
+    ('FAIBLE', 'Faible', 4) ON CONFLICT (code) DO NOTHING;

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import BarrePagination from '@/components/BarrePagination.vue'
 import EditeurIndicateurs from '@/components/EditeurIndicateurs.vue'
 import EditeurResultats from '@/components/EditeurResultats.vue'
 import EditeurSousActivites from '@/components/EditeurSousActivites.vue'
@@ -43,6 +44,20 @@ const indicateurs = ref<Indicateur[]>([])
 const editeurSousActivites = useTemplateRef('editeurSousActivites')
 const editeurResultats = useTemplateRef('editeurResultats')
 const editeurIndicateurs = useTemplateRef('editeurIndicateurs')
+
+const SOUS_ACTIVITES_PAR_PAGE = 10
+const page = ref(0)
+const pages = computed(() =>
+  Math.ceil((activite.value?.sousActivites.length ?? 0) / SOUS_ACTIVITES_PAR_PAGE),
+)
+const sousActivitesAffichees = computed(() => {
+  const debut = page.value * SOUS_ACTIVITES_PAR_PAGE
+  return activite.value?.sousActivites.slice(debut, debut + SOUS_ACTIVITES_PAR_PAGE) ?? []
+})
+// Après une suppression, la page affichée peut ne plus exister.
+watch(pages, (nombre) => {
+  page.value = Math.min(page.value, Math.max(0, nombre - 1))
+})
 
 const peutModifier = computed(() => !!activite.value?.modifiable && section.value === null)
 
@@ -173,6 +188,10 @@ async function supprimer() {
             <dd>{{ activite.site?.nom ?? '–' }}</dd>
           </div>
           <div>
+            <dt>Priorité</dt>
+            <dd>{{ activite.priorite?.nom ?? '–' }}</dd>
+          </div>
+          <div>
             <dt>Dates prévues</dt>
             <dd v-if="activite.dateDebutPrevue">
               {{ formaterDate(activite.dateDebutPrevue) }} →
@@ -218,7 +237,7 @@ async function supprimer() {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="sousActivite in activite.sousActivites" :key="sousActivite.id!">
+              <tr v-for="sousActivite in sousActivitesAffichees" :key="sousActivite.id!">
                 <td class="insecable">{{ sousActivite.code }}</td>
                 <td>{{ sousActivite.designation }}</td>
                 <td>{{ formaterDate(sousActivite.dateDebutPrevue) }}</td>
@@ -228,6 +247,12 @@ async function supprimer() {
           </table>
         </div>
         <p v-else>Aucune sous-activité.</p>
+        <BarrePagination
+          v-if="section !== 'sousActivites'"
+          v-model="page"
+          :pages="pages"
+          libelle="Pages des sous-activités"
+        />
       </section>
 
       <div class="deux-colonnes">

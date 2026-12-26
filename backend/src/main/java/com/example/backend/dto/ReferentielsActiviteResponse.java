@@ -8,5 +8,5 @@ import java.util.List;
  * l'utilisateur doit choisir le service parmi {@code services}.
  */
 public record ReferentielsActiviteResponse(List<Option> types, List<Option> sites, List<Option> services,
-		Integer idServiceUtilisateur, List<Integer> annees) {
+		List<PrioriteResponse> priorites, Integer idServiceUtilisateur, List<Integer> annees) {
 }
