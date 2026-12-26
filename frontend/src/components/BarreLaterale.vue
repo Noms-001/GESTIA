@@ -1,3 +1,9 @@
+<script setup lang="ts">
+import { useNotificationsStore } from '@/stores/notifications'
+
+const notifications = useNotificationsStore()
+</script>
+
 <template>
   <nav class="barre-laterale" aria-label="Navigation principale">
     <h2 id="section-activites">Activités</h2>
@@ -7,6 +13,15 @@
       </li>
       <li>
         <RouterLink :to="{ name: 'pro-brouillons' }">Mes brouillons</RouterLink>
+      </li>
+      <li v-if="notifications.estDecideur">
+        <RouterLink :to="{ name: 'pro-a-valider' }">
+          À valider
+          <span v-if="notifications.aValider">({{ notifications.aValider }})</span>
+        </RouterLink>
+      </li>
+      <li>
+        <RouterLink :to="{ name: 'pro-activites-rejetees' }">Activités rejetées</RouterLink>
       </li>
       <li>
         <RouterLink :to="{ name: 'pro-activites' }">Liste des activités</RouterLink>

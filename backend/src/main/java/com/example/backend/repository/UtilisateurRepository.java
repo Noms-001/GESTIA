@@ -26,6 +26,21 @@ public interface UtilisateurRepository extends JpaRepository<Utilisateur, Intege
 
 	Optional<Utilisateur> findByMatricule(String matricule);
 
+	/**
+	 * Titulaires actifs d'un poste décideur de l'étape, dont le périmètre contient le service :
+	 * leur service, sinon leur département, sinon tous (voir PerimetreService).
+	 */
+	@Query("""
+			select u from Utilisateur u
+			where u.actif = true
+			and exists (select 1 from EtapeValidation e join e.decideurs p where e.id = :idEtape and p = u.poste)
+			and (u.service.id = :idService
+				or (u.service.id is null and (u.departement.id = :idDepartement or u.departement.id is null)))
+			order by u.id
+			""")
+	List<Utilisateur> findDecideurs(@Param("idEtape") Integer idEtape, @Param("idService") Integer idService,
+			@Param("idDepartement") Integer idDepartement);
+
 	boolean existsByMatricule(String matricule);
 
 	boolean existsByEmailIgnoreCase(String email);

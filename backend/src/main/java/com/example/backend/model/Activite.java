@@ -76,6 +76,15 @@ public class Activite {
 	@JoinColumn(name = "id_service", nullable = false)
 	private ServiceDepartement service;
 
+	/** Circuit suivi, fixé à la soumission. */
+	@ManyToOne(fetch = FetchType.LAZY)
+	@JoinColumn(name = "id_procedure")
+	private ProcedureValidation procedure;
+
+	@OneToMany(mappedBy = "activite", cascade = CascadeType.ALL, orphanRemoval = true)
+	@OrderBy("id")
+	private List<Validation> validations = new ArrayList<>();
+
 	@OneToMany(mappedBy = "parent", cascade = CascadeType.ALL, orphanRemoval = true)
 	@OrderBy("id")
 	private List<Activite> sousActivites = new ArrayList<>();
@@ -93,5 +102,27 @@ public class Activite {
 			inverseJoinColumns = @JoinColumn(name = "id_indicateur"))
 	@OrderBy("code")
 	private List<Indicateur> indicateurs = new ArrayList<>();
+
+	/** Une sous-activité n'a pas d'historique : elle suit son activité. */
+	public boolean estPrincipale() {
+		return parent == null && !historiques.isEmpty();
+	}
+
+	public Utilisateur createur() {
+		return historiques.getFirst().getUtilisateur();
+	}
+
+	public Statut statutActuel() {
+		return historiques.getLast().getStatut();
+	}
+
+	public void changerStatut(Statut statut, Utilisateur utilisateur, String commentaire) {
+		HistoriqueActivite historique = new HistoriqueActivite();
+		historique.setActivite(this);
+		historique.setUtilisateur(utilisateur);
+		historique.setStatut(statut);
+		historique.setCommentaire(commentaire);
+		historiques.add(historique);
+	}
 
 }

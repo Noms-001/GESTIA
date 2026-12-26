@@ -77,4 +77,8 @@ public class Utilisateur {
 	@JoinColumn(name = "id_poste", nullable = false)
 	private Poste poste;
 
+	public String nomComplet() {
+		return prenom + " " + nom;
+	}
+
 }

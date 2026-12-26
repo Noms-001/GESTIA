@@ -44,7 +44,7 @@ public interface ActiviteRepository extends JpaRepository<Activite, Integer> {
 	@Query("select a from Activite a where a.id = :id")
 	Optional<Activite> findByIdPourModification(@Param("id") Integer id);
 
-	/** Activités principales créées par l'utilisateur et dont le statut actuel est celui demandé. */
+	/** Activités principales créées par l'utilisateur et dont le statut actuel est l'un de ceux demandés. */
 	@Query("""
 			select a from Activite a
 			join fetch a.service
@@ -56,11 +56,12 @@ public interface ActiviteRepository extends JpaRepository<Activite, Integer> {
 				and creation.id = (select min(h.id) from HistoriqueActivite h where h.activite = a))
 			and exists (
 				select 1 from HistoriqueActivite actuel
-				where actuel.activite = a and actuel.statut.code = :statut
+				where actuel.activite = a and actuel.statut.code in :statuts
 				and actuel.id = (select max(h.id) from HistoriqueActivite h where h.activite = a))
 			order by a.id desc
 			""")
-	List<Activite> findParCreateurEtStatut(@Param("matricule") String matricule, @Param("statut") String statut);
+	List<Activite> findParCreateurEtStatuts(@Param("matricule") String matricule,
+			@Param("statuts") Collection<String> statuts);
 
 	/** Les plus prioritaires d'abord, puis les plus récentes. */
 	@Query(value = """

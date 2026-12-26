@@ -11,6 +11,7 @@ import {
 } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import ChampRecherche from '@/components/ChampRecherche.vue'
+import DialogueAction from '@/components/DialogueAction.vue'
 import DialogueObjectif from '@/components/DialogueObjectif.vue'
 import EditeurIndicateurs from '@/components/EditeurIndicateurs.vue'
 import EditeurResultats from '@/components/EditeurResultats.vue'
@@ -76,7 +77,11 @@ const annees = computed(() =>
 )
 
 const serviceImpose = computed(
-  () => props.referentiels.idServiceUtilisateur !== null || !!origine?.sousActivites.length,
+  () =>
+    props.referentiels.idServiceUtilisateur !== null ||
+    !!origine?.sousActivites.length ||
+    // Le service détermine les décideurs : il est figé pendant la validation.
+    !!origine?.etapes.actuelle,
 )
 const nomService = computed(
   () => services.value.find((s) => s.id === formulaire.idService)?.nom ?? '–',
@@ -209,33 +214,24 @@ function contenu(): EnregistrementActivite {
 let dernierEnregistrement = JSON.stringify(contenu())
 const derniereCreee = ref<Activite | null>(null)
 
+const confirmation = ref(false)
+
 async function enregistrer(continuer = false) {
-  if (chargement.value) return
+  if (chargement.value || confirmation.value) return
   // Un résultat en cours de frappe est ajouté quand son champ perd le focus.
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
   await nextTick()
   erreur.value = ''
   derniereCreee.value = null
   if (!controler()) return
+  if (origine) {
+    confirmation.value = true
+    return
+  }
 
   chargement.value = true
-  const codePropose = numero.value?.code
   try {
-    const enregistree = origine
-      ? await activiteService.modifier(origine.id, contenu())
-      : await activiteService.creer(contenu())
-    if (continuer) {
-      await recommencer(enregistree)
-    } else {
-      dernierEnregistrement = JSON.stringify(contenu())
-      emit(
-        'enregistree',
-        enregistree,
-        codePropose && codePropose !== enregistree.code
-          ? `Activité enregistrée sous le code ${enregistree.code} : ${codePropose} venait d'être utilisé.`
-          : `Activité ${enregistree.code} enregistrée.`,
-      )
-    }
+    await envoyer(continuer)
   } catch (e) {
     erreur.value = messageErreur(e)
     await nextTick()
@@ -243,6 +239,25 @@ async function enregistrer(continuer = false) {
   } finally {
     chargement.value = false
   }
+}
+
+async function envoyer(continuer = false) {
+  const codePropose = numero.value?.code
+  const enregistree = origine
+    ? await activiteService.modifier(origine.id, contenu())
+    : await activiteService.creer(contenu())
+  if (continuer) {
+    await recommencer(enregistree)
+    return
+  }
+  dernierEnregistrement = JSON.stringify(contenu())
+  emit(
+    'enregistree',
+    enregistree,
+    codePropose && codePropose !== enregistree.code
+      ? `Activité enregistrée sous le code ${enregistree.code} : ${codePropose} venait d'être utilisé.`
+      : `Activité ${enregistree.code} enregistrée.`,
+  )
 }
 
 /** Garde le contexte (plan, année, service, objectif, type, site, priorité) pour l'activité suivante. */
@@ -522,6 +537,21 @@ onBeforeUnmount(() => {
         }}
       </button>
     </div>
+
+    <DialogueAction
+      v-if="origine && confirmation"
+      titre="Enregistrer les modifications ?"
+      action="Enregistrer"
+      :enregistrer="envoyer"
+      @fermer="confirmation = false"
+    >
+      <p>
+        <strong>{{ origine.code }}</strong> – {{ formulaire.designation }}
+      </p>
+      <p v-if="numero && numero.code !== origine.code">
+        Son code deviendra <strong>{{ numero.code }}</strong>.
+      </p>
+    </DialogueAction>
 
     <DialogueObjectif
       v-if="creationObjectif !== null && formulaire.idService !== null"

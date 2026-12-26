@@ -33,7 +33,7 @@ SELECT valeur.nom
 FROM (
         VALUES ('Responsable de service'),
             ('Agent')
-    ) AS valeur (nom)
+    ) AS valeur (nom) 
 WHERE NOT EXISTS (
         SELECT 1
         FROM poste
@@ -281,3 +281,94 @@ END LOOP;
 END LOOP;
 END;
 $$;
+-- ============================================================
+-- CIRCUIT DE VALIDATION FICTIF
+-- TEST001 crée ; TEST004, TEST005 puis TEST006 valident.
+-- ============================================================
+INSERT INTO poste (nom)
+SELECT valeur.nom
+FROM (
+        VALUES ('Chef de département'),
+            ('Directeur')
+    ) AS valeur (nom)
+WHERE NOT EXISTS (
+        SELECT 1
+        FROM poste
+        WHERE poste.nom = valeur.nom
+    );
+INSERT INTO utilisateur (
+        matricule,
+        nom,
+        prenom,
+        email,
+        mot_de_passe,
+        id_poste,
+        id_departement,
+        id_service
+    )
+SELECT compte.matricule,
+    'Test',
+    compte.prenom,
+    compte.email,
+    '$2a$10$QLjQ73rrt8u/PsFNNXZOv.E2Df//wI3l5E/5Tnz3xbZXmZ6avYAwW',
+    (
+        SELECT min(id_poste)
+        FROM poste
+        WHERE nom = compte.poste
+    ),
+    departement.id_departement,
+    service.id_service
+FROM (
+        VALUES (
+                'TEST004',
+                'Responsable',
+                'test.responsable@example.com',
+                'Responsable de service',
+                'TSS',
+                'Gestion des procédures'
+            ),
+            (
+                'TEST005',
+                'Chef',
+                'test.chef@example.com',
+                'Chef de département',
+                'TSS',
+                NULL
+            ),
+            (
+                'TEST006',
+                'Directeur',
+                'test.directeur@example.com',
+                'Directeur',
+                NULL,
+                NULL
+            )
+    ) AS compte (matricule, prenom, email, poste, departement, service)
+    LEFT JOIN departement ON departement.code = compte.departement
+    LEFT JOIN service ON service.nom = compte.service
+    AND service.id_departement = departement.id_departement ON CONFLICT (matricule) DO NOTHING;
+INSERT INTO "procedure" (designation)
+SELECT 'Validation d''une activité'
+WHERE NOT EXISTS (
+        SELECT 1
+        FROM "procedure"
+    );
+INSERT INTO etape_validation (designation, niveau, retour, id_procedure)
+SELECT etape.designation,
+    etape.niveau,
+    etape.retour,
+    "procedure".id_procedure
+FROM (
+        VALUES ('Responsable de service', 1, TRUE),
+            ('Chef de département', 2, TRUE),
+            ('Directeur', 3, FALSE)
+    ) AS etape (designation, niveau, retour)
+    JOIN "procedure" ON "procedure".designation = 'Validation d''une activité' ON CONFLICT (id_procedure, niveau) DO NOTHING;
+INSERT INTO etape_validation_decideur (id_etape_validation, id_poste)
+SELECT etape_validation.id_etape_validation,
+    min(poste.id_poste)
+FROM etape_validation
+    JOIN "procedure" USING (id_procedure)
+    JOIN poste ON poste.nom = etape_validation.designation
+WHERE "procedure".designation = 'Validation d''une activité'
+GROUP BY etape_validation.id_etape_validation ON CONFLICT DO NOTHING;

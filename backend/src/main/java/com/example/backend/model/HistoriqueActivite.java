@@ -28,6 +28,9 @@ public class HistoriqueActivite {
 	@Column(name = "id_historique_activite")
 	private Integer id;
 
+	@Column(name = "commentaire")
+	private String commentaire;
+
 	@Column(name = "date_changement", nullable = false, updatable = false)
 	private LocalDateTime dateChangement = LocalDateTime.now();
 

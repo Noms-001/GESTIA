@@ -5,6 +5,11 @@ export function formaterDate(date: string | null) {
   return date ? date.slice(0, 10).split('-').reverse().join('/') : '–'
 }
 
+/** Date et heure ISO affichées au format 01/06/2026 14:30. */
+export function formaterDateHeure(date: string) {
+  return `${formaterDate(date)} ${date.slice(11, 16)}`
+}
+
 /** Date de début la plus proche et date de fin la plus tardive. */
 export function periode(sousActivites: SousActivite[]) {
   const debuts = sousActivites.map((s) => s.dateDebutPrevue).filter(Boolean)

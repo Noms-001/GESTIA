@@ -6,13 +6,14 @@ import com.example.backend.dto.ActiviteResumeResponse;
 import com.example.backend.dto.ActiviteSuiviResponse;
 import com.example.backend.dto.FiltreActivites;
 import com.example.backend.dto.IndicateurResponse;
-import com.example.backend.dto.ListeActivitesResponse;
 import com.example.backend.dto.ListeActivitesResponse.NombreParStatut;
+import com.example.backend.dto.ListeActivitesResponse;
 import com.example.backend.dto.NumeroResponse;
 import com.example.backend.dto.ObjectifResponse;
 import com.example.backend.dto.PrioriteResponse;
 import com.example.backend.dto.ReferentielsActiviteResponse;
 import com.example.backend.dto.ReferentielsResponse.Option;
+import com.example.backend.dto.ValidationResponse;
 import com.example.backend.exception.ConflitException;
 import com.example.backend.exception.DonneesInvalidesException;
 import com.example.backend.exception.RessourceIntrouvableException;
@@ -24,10 +25,11 @@ import com.example.backend.model.Priorite;
 import com.example.backend.model.ResultatIntermediaire;
 import com.example.backend.model.ServiceDepartement;
 import com.example.backend.model.Site;
+import com.example.backend.model.Statut;
 import com.example.backend.model.TypeActivite;
 import com.example.backend.model.Utilisateur;
-import com.example.backend.repository.ActiviteRepository;
 import com.example.backend.repository.ActiviteRepository.NombreStatut;
+import com.example.backend.repository.ActiviteRepository;
 import com.example.backend.repository.IndicateurRepository;
 import com.example.backend.repository.ObjectifSpecifiqueRepository;
 import com.example.backend.repository.PrioriteRepository;
@@ -49,21 +51,20 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Activités de l'utilisateur connecté. Il est seul à voir et modifier celles qu'il a créées
- * tant qu'elles ne sont pas validées ; ensuite, elles sont suivies par tout son périmètre.
+ * Activités de l'utilisateur connecté. Tant qu'une activité n'est pas validée, seuls la voient
+ * son créateur et les personnes de son circuit ; ensuite, elle est suivie par tout son périmètre.
  */
 @Service
 @RequiredArgsConstructor
 public class ActiviteService {
 
-	private static final String BROUILLON = "BROUILLON";
-
-	/** Tant qu'elle n'est pas validée, une activité peut être modifiée ou supprimée. */
-	private static final Set<String> STATUTS_MODIFIABLES = Set.of(BROUILLON, "EN_ATTENTE_VALIDATION", "REJETEE");
+	/** Statuts non validés affichés dans les brouillons du créateur. */
+	private static final Set<String> STATUTS_NON_VALIDES = Set.of(CircuitService.BROUILLON,
+			CircuitService.EN_ATTENTE, CircuitService.REJETEE);
 
 	/** Statuts d'une activité validée, dans l'ordre des compteurs de la liste. */
-	private static final List<String> STATUTS_SUIVIS = List.of("NON_COMMENCEE", "EN_COURS", "TERMINEE", "ANNULEE",
-			"SUSPENDUE", "REPORTEE");
+	private static final List<String> STATUTS_SUIVIS = List.of(CircuitService.VALIDEE, "NON_COMMENCEE",
+			"EN_COURS", "TERMINEE", "ANNULEE", "SUSPENDUE", "REPORTEE");
 
 	private static final int TAILLE_PAGE = 10;
 
@@ -82,6 +83,8 @@ public class ActiviteService {
 	private final StatutRepository statutRepository;
 
 	private final PerimetreService perimetreService;
+
+	private final CircuitService circuitService;
 
 	private final NumerotationService numerotationService;
 
@@ -106,11 +109,18 @@ public class ActiviteService {
 		return numerotationService.prevoirActivite(service, annee, objectif);
 	}
 
+	/** Activités créées par l'utilisateur et pas encore validées, avec leur position dans le circuit. */
 	@Transactional(readOnly = true)
 	public List<ActiviteResumeResponse> listerBrouillons(String matricule) {
-		return activiteRepository.findParCreateurEtStatut(matricule, BROUILLON)
+		return activiteRepository.findParCreateurEtStatuts(matricule, STATUTS_NON_VALIDES)
 			.stream()
-			.map(ActiviteResumeResponse::depuis)
+			.map(activite -> ActiviteResumeResponse.depuis(activite, peutModifier(activite, matricule),
+					peutSupprimer(activite, matricule),
+					estCreateur(activite, matricule) && circuitService.estSoumissible(activite)
+							|| circuitService.estDemandeurDuRejet(activite, matricule),
+					estCreateur(activite, matricule) && circuitService.estValidationDirecte(activite),
+					circuitService.motif(activite), circuitService.position(activite),
+					circuitService.droits(activite, matricule)))
 			.toList();
 	}
 
@@ -146,6 +156,9 @@ public class ActiviteService {
 		Activite activite = activiteRepository.findByIdPourModification(id)
 			.filter(trouvee -> estVisible(trouvee, matricule))
 			.orElseThrow(this::introuvable);
+		if (estNonValidee(activite) && !peutModifier(activite, matricule)) {
+			throw new ConflitException("Cette activité n'est pas à votre étape : vous ne pouvez pas la modifier.");
+		}
 		activite.setPriorite(trouverPriorite(idPriorite));
 	}
 
@@ -153,7 +166,7 @@ public class ActiviteService {
 	public ActiviteResponse consulter(Integer id, String matricule) {
 		return activiteRepository.findById(id)
 			.filter(activite -> estVisible(activite, matricule))
-			.map(this::reponse)
+			.map(activite -> reponse(activite, matricule))
 			.orElseThrow(this::introuvable);
 	}
 
@@ -166,12 +179,14 @@ public class ActiviteService {
 
 		Activite activite = new Activite();
 		renseigner(activite, requete, service);
-		ajouterStatut(activite, utilisateur, BROUILLON);
+		activite.changerStatut(statutRepository.findByCode(CircuitService.BROUILLON)
+			.orElseThrow(() -> new IllegalStateException("Statut absent de la base : " + CircuitService.BROUILLON)),
+				utilisateur, null);
 		// L'identifiant de l'activité sert à numéroter ses sous-activités.
 		activiteRepository.saveAndFlush(activite);
 		renseignerListes(activite, requete);
 		activiteRepository.flush();
-		return reponse(activite);
+		return reponse(activite, matricule);
 	}
 
 	@Transactional
@@ -179,6 +194,9 @@ public class ActiviteService {
 		Activite activite = trouverModifiable(id, matricule);
 		ServiceDepartement service = activite.getService();
 		if (requete.idService() != null && !requete.idService().equals(service.getId())) {
+			if (circuitService.demandeEnCours(activite) != null) {
+				throw new ConflitException("Le service ne peut pas être modifié pendant la validation.");
+			}
 			if (!activite.getSousActivites().isEmpty()) {
 				throw new ConflitException(
 						"Le service ne peut pas être modifié tant que l'activité a des sous-activités.");
@@ -192,35 +210,68 @@ public class ActiviteService {
 		renseigner(activite, requete, service);
 		renseignerListes(activite, requete);
 		activiteRepository.flush();
-		return reponse(activite);
+		return reponse(activite, matricule);
 	}
 
 	@Transactional
 	public void supprimer(Integer id, String matricule) {
-		Activite activite = trouverModifiable(id, matricule);
+		Activite activite = trouverNonValidee(id, matricule);
+		if (!peutSupprimer(activite, matricule)) {
+			throw new ConflitException("Seul le créateur ou le demandeur de l'étape rejetée peut supprimer cette activité.");
+		}
 		activiteRepository.delete(activite);
 		numerotationService.oublierSousActivites(activite);
 	}
 
 	private Activite trouverModifiable(Integer id, String matricule) {
+		Activite activite = trouverNonValidee(id, matricule);
+		if (!peutModifier(activite, matricule)) {
+			throw new ConflitException("Cette activité n'est pas à votre étape : vous ne pouvez pas la modifier.");
+		}
+		return activite;
+	}
+
+	private Activite trouverNonValidee(Integer id, String matricule) {
 		Activite activite = activiteRepository.findByIdPourModification(id)
-			.filter(trouvee -> estCreateur(trouvee, matricule))
+			.filter(trouvee -> estVisible(trouvee, matricule))
 			.orElseThrow(this::introuvable);
-		if (!estModifiable(activite)) {
+		if (!estNonValidee(activite)) {
 			throw new ConflitException("Cette activité est validée : elle ne peut plus être modifiée ni supprimée.");
 		}
 		return activite;
 	}
 
-	/** Une sous-activité n'a pas d'historique de création : elle se consulte via son activité. */
 	private boolean estCreateur(Activite activite, String matricule) {
-		return activite.getParent() == null && !activite.getHistoriques().isEmpty()
-				&& activite.getHistoriques().getFirst().getUtilisateur().getMatricule().equals(matricule);
+		return activite.createur().getMatricule().equals(matricule);
+	}
+
+	/** Créateur d'un brouillon, décideur courant ou demandeur d'une activité rejetée. */
+	private boolean peutModifier(Activite activite, String matricule) {
+		if (circuitService.estRejetee(activite)) {
+			return circuitService.estDemandeurDuRejet(activite, matricule);
+		}
+		if (circuitService.estSoumissible(activite)) {
+			return estCreateur(activite, matricule);
+		}
+		return estModifiable(activite) && circuitService.demandePour(activite, matricule) != null;
+	}
+
+	private boolean peutSupprimer(Activite activite, String matricule) {
+		if (circuitService.estRejetee(activite)) {
+			return circuitService.estDemandeurDuRejet(activite, matricule);
+		}
+		return estCreateur(activite, matricule)
+				&& CircuitService.BROUILLON.equals(activite.statutActuel().getCode());
 	}
 
 	private boolean estVisible(Activite activite, String matricule) {
-		return estCreateur(activite, matricule) || activite.getParent() == null && !activite.getHistoriques().isEmpty()
-				&& STATUTS_SUIVIS.contains(activite.getHistoriques().getLast().getStatut().getCode())
+		return activite.estPrincipale() && (estCreateur(activite, matricule)
+				|| circuitService.aParticipe(activite, matricule)
+				|| circuitService.demandePour(activite, matricule) != null || estSuivie(activite, matricule));
+	}
+
+	private boolean estSuivie(Activite activite, String matricule) {
+		return STATUTS_SUIVIS.contains(activite.statutActuel().getCode())
 				&& idsServicesAutorises(matricule).contains(activite.getService().getId());
 	}
 
@@ -238,20 +289,15 @@ public class ActiviteService {
 	}
 
 	private boolean estModifiable(Activite activite) {
-		return STATUTS_MODIFIABLES.contains(activite.getHistoriques().getLast().getStatut().getCode());
+		return estNonValidee(activite) && !circuitService.estRejetee(activite);
+	}
+
+	private boolean estNonValidee(Activite activite) {
+		return STATUTS_NON_VALIDES.contains(activite.statutActuel().getCode());
 	}
 
 	private RessourceIntrouvableException introuvable() {
 		return new RessourceIntrouvableException("Cette activité n'existe pas.");
-	}
-
-	private void ajouterStatut(Activite activite, Utilisateur utilisateur, String code) {
-		HistoriqueActivite historique = new HistoriqueActivite();
-		historique.setActivite(activite);
-		historique.setUtilisateur(utilisateur);
-		historique.setStatut(statutRepository.findByCode(code)
-			.orElseThrow(() -> new IllegalStateException("Statut absent de la base : " + code)));
-		activite.getHistoriques().add(historique);
 	}
 
 	/** Informations générales. Le code change seulement si l'un des éléments dont il dépend change. */
@@ -401,12 +447,17 @@ public class ActiviteService {
 		actuels.addAll(nouveaux);
 	}
 
-	private ActiviteResponse reponse(Activite activite) {
+	private ActiviteResponse reponse(Activite activite, String matricule) {
 		HistoriqueActivite creation = activite.getHistoriques().getFirst();
-		var statut = activite.getHistoriques().getLast().getStatut();
+		Statut statut = activite.statutActuel();
+		boolean createur = estCreateur(activite, matricule);
 		return new ActiviteResponse(activite.getId(), activite.getCode(), activite.getReference(),
 				activite.getDesignation(), activite.isPta(), numerotationService.annee(activite),
-				new ActiviteResponse.StatutActuel(statut.getCode(), statut.getLibelle()), estModifiable(activite),
+				new ActiviteResponse.StatutActuel(statut.getCode(), statut.getLibelle()), peutModifier(activite, matricule),
+				peutSupprimer(activite, matricule),
+				createur && circuitService.estSoumissible(activite)
+						|| circuitService.estDemandeurDuRejet(activite, matricule),
+				createur && circuitService.estValidationDirecte(activite),
 				option(activite.getService()),
 				activite.getObjectif() == null ? null : ObjectifResponse.depuis(activite.getObjectif()),
 				activite.getType() == null ? null : option(activite.getType()),
@@ -414,7 +465,7 @@ public class ActiviteService {
 				activite.getPriorite() == null ? null : PrioriteResponse.depuis(activite.getPriorite()),
 				activite.getDateDebutPrevue(),
 				activite.getDateFinPrevue(),
-				creation.getUtilisateur().getPrenom() + " " + creation.getUtilisateur().getNom(),
+				creation.getUtilisateur().nomComplet(),
 				creation.getDateChangement(),
 				activite.getSousActivites()
 					.stream()
@@ -426,7 +477,10 @@ public class ActiviteService {
 					.stream()
 					.map(resultat -> new ActiviteResponse.Resultat(resultat.getId(), resultat.getDesignation()))
 					.toList(),
-				activite.getIndicateurs().stream().map(IndicateurResponse::depuis).toList());
+				activite.getIndicateurs().stream().map(IndicateurResponse::depuis).toList(),
+				circuitService.position(activite),
+				activite.getValidations().stream().map(ValidationResponse::depuis).toList(),
+				circuitService.droits(activite, matricule));
 	}
 
 	private Option option(TypeActivite type) {

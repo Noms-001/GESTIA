@@ -228,14 +228,14 @@ class ActiviteServiceTests {
 		assertThat(liste.activites()).extracting(ActiviteSuiviResponse::id)
 			.containsExactly(critique.id(), recente.id(), ancienne.id());
 		assertThat(liste.statuts()).extracting(ListeActivitesResponse.NombreParStatut::nombre)
-			.containsExactly(0L, 2L, 1L, 0L, 0L, 0L);
+			.containsExactly(0L, 0L, 2L, 1L, 0L, 0L, 0L);
 		assertThat(liste.annees()).containsExactly(ANNEE);
 
 		var filtree = activiteService.lister(filtre(false, "EN_COURS", normale, "ACTIVITÉ"), 0, SANS_SERVICE);
 		assertThat(filtree.activites()).extracting(ActiviteSuiviResponse::id).containsExactly(ancienne.id());
 		// Les compteurs ignorent le statut choisi, pas les autres filtres.
 		assertThat(filtree.statuts()).extracting(ListeActivitesResponse.NombreParStatut::nombre)
-			.containsExactly(0L, 1L, 1L, 0L, 0L, 0L);
+			.containsExactly(0L, 0L, 1L, 1L, 0L, 0L, 0L);
 		assertThat(activiteService.lister(filtre(false, null, null, "introuvable"), 0, SANS_SERVICE).resultats())
 			.isZero();
 		assertThat(activiteService.lister(filtre(false, "BROUILLON", null, null), 0, SANS_SERVICE).resultats())

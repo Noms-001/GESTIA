@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import ActionsValidation from '@/components/ActionsValidation.vue'
 import BarrePagination from '@/components/BarrePagination.vue'
+import BoutonSoumettre from '@/components/BoutonSoumettre.vue'
+import BoutonSupprimer from '@/components/BoutonSupprimer.vue'
+import DialogueAction from '@/components/DialogueAction.vue'
 import EditeurIndicateurs from '@/components/EditeurIndicateurs.vue'
 import EditeurResultats from '@/components/EditeurResultats.vue'
 import EditeurSousActivites from '@/components/EditeurSousActivites.vue'
@@ -20,10 +24,12 @@ import {
   erreurResultats,
   erreurSousActivites,
   formaterDate,
+  formaterDateHeure,
   resultatsRemplis,
   sousActivitesRemplies,
   versEnregistrement,
 } from '@/utils/activite'
+import { LIBELLES_DECISION } from '@/types/validation'
 
 type Section = 'sousActivites' | 'resultats' | 'indicateurs'
 
@@ -31,7 +37,6 @@ const props = defineProps<{ id: number }>()
 const router = useRouter()
 
 const activite = ref<Activite>()
-const chargement = ref(false)
 const erreur = ref('')
 const erreurSection = ref('')
 const succes = ref((history.state as { message?: string } | null)?.message ?? '')
@@ -90,52 +95,43 @@ async function ouvrir(choix: Section) {
   else editeurIndicateurs.value?.focus()
 }
 
-async function enregistrer() {
-  if (!activite.value || chargement.value) return
+const confirmation = ref(false)
+
+function demanderConfirmation() {
   erreurSection.value =
     (section.value === 'sousActivites' && erreurSousActivites(sousActivites.value)) ||
     (section.value === 'resultats' && erreurResultats(resultats.value)) ||
     ''
-  if (erreurSection.value) return
+  confirmation.value = !erreurSection.value
+}
 
+async function enregistrer() {
   const changements: Record<Section, () => Partial<EnregistrementActivite>> = {
     sousActivites: () => ({ sousActivites: sousActivitesRemplies(sousActivites.value) }),
     resultats: () => ({ resultats: resultatsRemplis(resultats.value) }),
     indicateurs: () => ({ idsIndicateurs: indicateurs.value.map((i) => i.id) }),
   }
-  chargement.value = true
+  activite.value = await activiteService.modifier(props.id, {
+    ...versEnregistrement(activite.value!),
+    ...changements[section.value!](),
+  })
+  section.value = null
+  succes.value = 'Modifications enregistrées.'
+}
+
+/** Soumission ou décision : les droits et le circuit ont changé, l'activité peut ne plus être visible. */
+async function recharger(message: string) {
+  succes.value = message
+  erreur.value = ''
   try {
-    activite.value = await activiteService.modifier(props.id, {
-      ...versEnregistrement(activite.value),
-      ...changements[section.value!](),
-    })
-    section.value = null
-    succes.value = 'Modifications enregistrées.'
+    activite.value = await activiteService.consulter(props.id)
   } catch (e) {
-    erreurSection.value = messageErreur(e)
-  } finally {
-    chargement.value = false
+    erreur.value = messageErreur(e)
   }
 }
 
-async function supprimer() {
-  if (!activite.value) return
-  const { code, designation } = activite.value
-  const question = `Supprimer définitivement ${code} « ${designation} » et ses sous-activités ?`
-  if (!window.confirm(question)) return
-  chargement.value = true
-  erreur.value = ''
-  try {
-    await activiteService.supprimer(props.id)
-    await router.replace({
-      name: 'pro-brouillons',
-      state: { message: `L'activité ${code} est supprimée.` },
-    })
-  } catch (e) {
-    erreur.value = messageErreur(e)
-  } finally {
-    chargement.value = false
-  }
+async function apresSuppression(message: string) {
+  await router.replace({ name: 'pro-brouillons', state: { message } })
 }
 </script>
 
@@ -154,15 +150,81 @@ async function supprimer() {
             <span class="etiquette statut">{{ activite.statut.libelle }}</span>
           </p>
         </div>
-        <div v-if="peutModifier" class="actions">
-          <button type="button" class="secondaire danger" :disabled="chargement" @click="supprimer">
-            Supprimer
-          </button>
-          <RouterLink class="valider" :to="{ name: 'pro-activite-modification', params: { id } }">
+        <div v-if="section === null" class="actions">
+          <BoutonSupprimer
+            v-if="activite.supprimable"
+            :activite="activite"
+            @supprimee="apresSuppression"
+          />
+          <RouterLink
+            v-if="activite.modifiable && activite.statut.code !== 'EN_ATTENTE_VALIDATION'"
+            class="secondaire"
+            :to="{ name: 'pro-activite-modification', params: { id } }"
+          >
             Modifier
           </RouterLink>
+          <BoutonSoumettre v-if="activite.soumissible" :activite="activite" @soumise="recharger" />
+          <ActionsValidation
+            v-if="activite.demande"
+            :activite="activite"
+            :demande="activite.demande"
+            @decidee="recharger"
+          />
         </div>
       </div>
+
+      <section
+        v-if="activite.validations.length || activite.etapes.suivante"
+        class="carte"
+        aria-labelledby="titre-circuit"
+      >
+        <h2 id="titre-circuit">Circuit de validation</h2>
+        <dl v-if="activite.etapes.suivante" class="informations">
+          <div>
+            <dt>Étape précédente</dt>
+            <dd>{{ activite.etapes.precedente ?? '–' }}</dd>
+          </div>
+          <div v-if="activite.etapes.actuelle">
+            <dt>Étape actuelle</dt>
+            <dd>{{ activite.etapes.actuelle }}</dd>
+          </div>
+          <div>
+            <dt>Étape suivante</dt>
+            <dd>{{ activite.etapes.suivante }}</dd>
+          </div>
+        </dl>
+        <div v-if="activite.validations.length" class="tableau">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Étape</th>
+                <th scope="col">Demandée par</th>
+                <th scope="col">Décision</th>
+                <th scope="col">Décidée par</th>
+                <th scope="col">Commentaire</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="validation in activite.validations" :key="validation.id">
+                <td>{{ validation.etape }}</td>
+                <td>
+                  {{ validation.demandeur }}
+                  <div>{{ formaterDateHeure(validation.dateDemande) }}</div>
+                </td>
+                <td>{{ LIBELLES_DECISION[validation.decision] }}</td>
+                <td>
+                  <template v-if="validation.decideur && validation.dateDecision">
+                    {{ validation.decideur }}
+                    <div>{{ formaterDateHeure(validation.dateDecision) }}</div>
+                  </template>
+                  <template v-else>–</template>
+                </td>
+                <td>{{ validation.commentaire ?? '–' }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       <section class="carte" aria-labelledby="titre-informations">
         <h2 id="titre-informations">Informations générales</h2>
@@ -218,12 +280,12 @@ async function supprimer() {
             Ajouter ou modifier
           </button>
         </div>
-        <form v-if="section === 'sousActivites'" novalidate @submit.prevent="enregistrer">
+        <form v-if="section === 'sousActivites'" novalidate @submit.prevent="demanderConfirmation">
           <EditeurSousActivites ref="editeurSousActivites" v-model="sousActivites" />
           <p v-if="erreurSection" class="message-erreur" role="alert">{{ erreurSection }}</p>
           <div class="actions">
             <button type="button" class="secondaire" @click="section = null">Annuler</button>
-            <button type="submit" class="valider" :disabled="chargement">Enregistrer</button>
+            <button type="submit" class="valider">Enregistrer</button>
           </div>
         </form>
         <div v-else-if="activite.sousActivites.length" class="tableau">
@@ -268,12 +330,12 @@ async function supprimer() {
               Ajouter ou modifier
             </button>
           </div>
-          <form v-if="section === 'resultats'" novalidate @submit.prevent="enregistrer">
+          <form v-if="section === 'resultats'" novalidate @submit.prevent="demanderConfirmation">
             <EditeurResultats ref="editeurResultats" v-model="resultats" />
             <p v-if="erreurSection" class="message-erreur" role="alert">{{ erreurSection }}</p>
             <div class="actions">
               <button type="button" class="secondaire" @click="section = null">Annuler</button>
-              <button type="submit" class="valider" :disabled="chargement">Enregistrer</button>
+              <button type="submit" class="valider">Enregistrer</button>
             </div>
           </form>
           <ul v-else-if="activite.resultats.length" class="puces">
@@ -296,12 +358,12 @@ async function supprimer() {
               Ajouter ou modifier
             </button>
           </div>
-          <form v-if="section === 'indicateurs'" novalidate @submit.prevent="enregistrer">
+          <form v-if="section === 'indicateurs'" novalidate @submit.prevent="demanderConfirmation">
             <EditeurIndicateurs ref="editeurIndicateurs" v-model="indicateurs" />
             <p v-if="erreurSection" class="message-erreur" role="alert">{{ erreurSection }}</p>
             <div class="actions">
               <button type="button" class="secondaire" @click="section = null">Annuler</button>
-              <button type="submit" class="valider" :disabled="chargement">Enregistrer</button>
+              <button type="submit" class="valider">Enregistrer</button>
             </div>
           </form>
           <ul v-else-if="activite.indicateurs.length" class="puces">
@@ -315,6 +377,18 @@ async function supprimer() {
           <p v-else>Aucun indicateur.</p>
         </section>
       </div>
+
+      <DialogueAction
+        v-if="confirmation"
+        titre="Enregistrer les modifications ?"
+        action="Enregistrer"
+        :enregistrer="enregistrer"
+        @fermer="confirmation = false"
+      >
+        <p>
+          <strong>{{ activite.code }}</strong> – {{ activite.designation }}
+        </p>
+      </DialogueAction>
     </template>
     <p v-else-if="!erreur">Chargement…</p>
   </EspaceLayout>
@@ -335,6 +409,7 @@ async function supprimer() {
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 0.75rem;
 }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import BarreLaterale from '@/components/BarreLaterale.vue'
+import ClocheNotifications from '@/components/ClocheNotifications.vue'
 import { useAuthStore } from '@/stores/auth'
 import { LIBELLES_ESPACE, type Espace } from '@/types/auth'
 
@@ -30,6 +31,7 @@ async function deconnecter() {
       <span>{{ LIBELLES_ESPACE[espace] }}</span>
     </div>
     <div class="session">
+      <ClocheNotifications v-if="espace === 'pro'" />
       <span>{{ auth.utilisateur?.prenom }} {{ auth.utilisateur?.nom }}</span>
       <button type="button" class="secondaire" :disabled="chargement" @click="deconnecter">
         {{ chargement ? 'Déconnexion…' : 'Se déconnecter' }}

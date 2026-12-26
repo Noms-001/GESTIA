@@ -1,4 +1,5 @@
 import type { Option } from './utilisateur'
+import type { Demande, EtapesCircuit, Validation } from './validation'
 
 export type TypeIndicateur = 'RISQUE' | 'PERFORMANCE'
 
@@ -66,6 +67,17 @@ export interface ActiviteResume {
   service: string
   dateDebutPrevue: string | null
   dateFinPrevue: string | null
+  codeStatut: string
+  statut: string
+  modifiable: boolean
+  supprimable: boolean
+  soumissible: boolean
+  /** Le créateur est décideur final : il valide au lieu de soumettre. */
+  validationDirecte: boolean
+  /** Motif du dernier rejet ou retour. */
+  motif: string | null
+  etapes: EtapesCircuit
+  demande: Demande | null
 }
 
 /** Ligne de la liste des activités PTA ou hors PTA. */
@@ -104,6 +116,10 @@ export interface Activite {
   annee: number
   statut: { code: string; libelle: string }
   modifiable: boolean
+  supprimable: boolean
+  soumissible: boolean
+  /** Le créateur est décideur final : il valide au lieu de soumettre. */
+  validationDirecte: boolean
   service: Option
   objectif: Objectif | null
   type: Option | null
@@ -116,6 +132,10 @@ export interface Activite {
   sousActivites: SousActivite[]
   resultats: Resultat[]
   indicateurs: Indicateur[]
+  etapes: EtapesCircuit
+  validations: Validation[]
+  /** Nulle si l'utilisateur n'a pas à se prononcer. */
+  demande: Demande | null
 }
 
 export interface EnregistrementActivite {

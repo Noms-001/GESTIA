@@ -67,6 +67,18 @@ const router = createRouter({
       meta: { espace: 'pro' },
     },
     {
+      path: '/pro/activites/a-valider',
+      name: 'pro-a-valider',
+      component: () => import('../views/AValiderView.vue'),
+      meta: { espace: 'pro' },
+    },
+    {
+      path: '/pro/activites/rejetees',
+      name: 'pro-activites-rejetees',
+      component: () => import('../views/ActivitesRejeteesView.vue'),
+      meta: { espace: 'pro' },
+    },
+    {
       path: '/pro/activites/:id(\\d+)',
       name: 'pro-activite',
       component: () => import('../views/ActiviteView.vue'),
