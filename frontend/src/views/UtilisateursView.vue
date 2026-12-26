@@ -144,29 +144,6 @@ onMounted(charger)
   gap: 1rem;
 }
 
-.tableau {
-  overflow-x: auto;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-}
-
-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-th,
-td {
-  padding: 0.75rem 1rem;
-  text-align: left;
-  border-bottom: 1px solid var(--color-border);
-}
-
-tbody tr:last-child td {
-  border-bottom: 0;
-}
-
 .statut {
   padding: 0.125rem 0.625rem;
   background: var(--color-border);

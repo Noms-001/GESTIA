@@ -48,6 +48,32 @@ const router = createRouter({
       component: () => import('../views/HomeView.vue'),
       meta: { espace: 'pro' },
     },
+    {
+      path: '/pro/activites/nouvelle',
+      name: 'pro-activite-creation',
+      component: () => import('../views/EditionActiviteView.vue'),
+      meta: { espace: 'pro' },
+    },
+    {
+      path: '/pro/activites/brouillons',
+      name: 'pro-brouillons',
+      component: () => import('../views/BrouillonsView.vue'),
+      meta: { espace: 'pro' },
+    },
+    {
+      path: '/pro/activites/:id(\\d+)',
+      name: 'pro-activite',
+      component: () => import('../views/ActiviteView.vue'),
+      props: (route) => ({ id: Number(route.params.id) }),
+      meta: { espace: 'pro' },
+    },
+    {
+      path: '/pro/activites/:id(\\d+)/modifier',
+      name: 'pro-activite-modification',
+      component: () => import('../views/EditionActiviteView.vue'),
+      props: (route) => ({ id: Number(route.params.id) }),
+      meta: { espace: 'pro' },
+    },
     ...routesAuthentification('admin'),
     {
       path: '/admin',

@@ -277,6 +277,7 @@ CREATE TABLE activite (
     code VARCHAR(20) NOT NULL,
     reference VARCHAR(20),
     designation VARCHAR(255) NOT NULL,
+    pta BOOLEAN DEFAULT FALSE,
     date_debut_prevue DATE,
     date_fin_prevue DATE,
     date_debut_reelle DATE,
@@ -330,15 +331,7 @@ CREATE OR REPLACE FUNCTION fn_activite_verifier_hierarchie() RETURNS TRIGGER LAN
 DECLARE v_parent_parent INTEGER;
 v_parent_service INTEGER;
 v_enfants INTEGER;
-BEGIN IF NEW.id_activite_parent IS NULL THEN IF TG_OP = 'UPDATE'
-AND OLD.id_activite_parent IS NULL THEN
-SELECT count(*) INTO v_enfants
-FROM activite
-WHERE id_activite_parent = OLD.id_activite;
-IF v_enfants > 0 THEN RAISE EXCEPTION 'Une activité ayant des sous-activités ne peut pas devenir une sous-activité';
-END IF;
-END IF;
-RETURN NEW;
+BEGIN IF NEW.id_activite_parent IS NULL THEN RETURN NEW;
 END IF;
 IF NEW.id_activite_parent = NEW.id_activite THEN RAISE EXCEPTION 'Une activité ne peut pas être son propre parent';
 END IF;
@@ -485,7 +478,8 @@ CREATE TABLE indicateur (
     seuil_min NUMERIC(15, 2),
     seuil_max NUMERIC(15, 2),
     designation TEXT NOT NULL,
-    type_indicateur VARCHAR(20),
+    type_indicateur VARCHAR(20) NOT NULL,
+    CONSTRAINT chk_indicateur_type CHECK (type_indicateur IN ('RISQUE', 'PERFORMANCE')),
     CONSTRAINT chk_indicateur_code CHECK (length(btrim(code)) > 0),
     CONSTRAINT chk_indicateur_designation CHECK (length(btrim(designation)) > 0),
     CONSTRAINT chk_indicateur_seuils CHECK (

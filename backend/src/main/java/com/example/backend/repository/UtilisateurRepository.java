@@ -24,6 +24,8 @@ public interface UtilisateurRepository extends JpaRepository<Utilisateur, Intege
 	@EntityGraph(attributePaths = { "poste", "departement", "service" })
 	List<Utilisateur> findAllByOrderByNomAscPrenomAsc();
 
+	Optional<Utilisateur> findByMatricule(String matricule);
+
 	boolean existsByMatricule(String matricule);
 
 	boolean existsByEmailIgnoreCase(String email);

@@ -57,3 +57,90 @@ WHERE NOT EXISTS (
         WHERE service.nom = valeur.nom
             AND service.id_departement = departement.id_departement
     );
+
+-- Exemples pour le formulaire de création d'une activité
+INSERT INTO type_activite (designation)
+SELECT valeur.designation
+FROM (
+        VALUES ('Audit'),
+            ('Étude'),
+            ('Formation'),
+            ('Inspection')
+    ) AS valeur (designation)
+WHERE NOT EXISTS (
+        SELECT 1
+        FROM type_activite
+        WHERE type_activite.designation = valeur.designation
+    );
+INSERT INTO site (nom)
+SELECT valeur.nom
+FROM (
+        VALUES ('Site A'),
+            ('Site B')
+    ) AS valeur (nom)
+WHERE NOT EXISTS (
+        SELECT 1
+        FROM site
+        WHERE site.nom = valeur.nom
+    );
+-- Indicateurs fictifs
+INSERT INTO indicateur (code, designation, type_indicateur)
+VALUES (
+        'IND-001',
+        'Taux de réalisation des activités planifiées',
+        'PERFORMANCE'
+    ),
+    (
+        'IND-002',
+        'Taux de conformité des procédures',
+        'PERFORMANCE'
+    ),
+    (
+        'IND-003',
+        'Taux de disponibilité des équipements de sécurité',
+        'PERFORMANCE'
+    ),
+    (
+        'IND-004',
+        'Nombre d''agents formés',
+        'PERFORMANCE'
+    ),
+    (
+        'IND-005',
+        'Nombre d''incidents de sécurité',
+        'RISQUE'
+    ),
+    (
+        'IND-006',
+        'Nombre d''accès non autorisés',
+        'RISQUE'
+    ),
+    (
+        'IND-007',
+        'Nombre de pannes des systèmes de sécurité',
+        'RISQUE'
+    ),
+    (
+        'IND-008',
+        'Nombre de non-conformités non corrigées',
+        'RISQUE'
+    ) ON CONFLICT (code) DO NOTHING;
+-- TEST001 a un service, TEST003 n'a que son département : il choisit le service de l'activité
+UPDATE utilisateur
+SET id_departement = departement.id_departement,
+    id_service = (
+        SELECT service.id_service
+        FROM service
+        WHERE service.nom = 'Gestion des procédures'
+            AND service.id_departement = departement.id_departement
+    )
+FROM departement
+WHERE departement.code = 'TSS'
+    AND utilisateur.matricule = 'TEST001'
+    AND utilisateur.id_departement IS NULL;
+UPDATE utilisateur
+SET id_departement = departement.id_departement
+FROM departement
+WHERE departement.code = 'TSS'
+    AND utilisateur.matricule = 'TEST003'
+    AND utilisateur.id_departement IS NULL;
