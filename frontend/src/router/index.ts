@@ -97,6 +97,12 @@ const router = createRouter({
       meta: { espace: 'pro' },
     },
     {
+      path: '/pro/plans-actions/nouveau',
+      name: 'pro-plan-action-creation',
+      component: () => import('../views/PlanActionView.vue'),
+      meta: { espace: 'pro' },
+    },
+    {
       path: '/pro/signalements',
       name: 'pro-signalements',
       component: () => import('../views/ListeSignalementsView.vue'),

@@ -18,7 +18,9 @@ import com.example.backend.dto.ListeActivitesResponse;
 import com.example.backend.dto.MettreAJourAvancementRequest;
 import com.example.backend.dto.ModifierResponsablesRequest;
 import com.example.backend.dto.ObjectifResponse;
+import com.example.backend.dto.PlanActionRequest;
 import com.example.backend.dto.SignalementActiviteLieeResponse;
+import com.example.backend.dto.SignalementOption;
 import com.example.backend.dto.SignalementRequest;
 import com.example.backend.dto.SuiviResponse;
 import com.example.backend.exception.ConflitException;
@@ -67,6 +69,9 @@ class ActiviteServiceTests {
 
 	@Autowired
 	private SignalementService signalementService;
+
+	@Autowired
+	private PlanActionService planActionService;
 
 	@Autowired
 	private NotificationService notificationService;
@@ -760,6 +765,49 @@ class ActiviteServiceTests {
 		assertThat(detail.activites().getFirst().description()).isEqualTo("Description de test");
 		assertThat(detail.activites().getFirst().nomDeclarant()).isEqualTo("Nom");
 		assertThat(detail.activites().getFirst().prenomDeclarant()).isEqualTo("Prenom");
+	}
+
+	@Test
+	void creeUnPlanActionAvecPlusieursOriginesAccessibles() {
+		ActiviteResponse activite = creer(AVEC_SERVICE, null, null);
+		Integer utilisateur = jdbc.queryForObject(
+				"SELECT id_utilisateur FROM utilisateur WHERE matricule = ?", Integer.class, AVEC_SERVICE);
+		Integer premiereOrigine = insererOriginePourPlan("PA-ORIGINE-1", utilisateur, activite.id());
+		Integer deuxiemeOrigine = insererOriginePourPlan("PA-ORIGINE-2", utilisateur, activite.id());
+		LocalDate debut = LocalDate.of(ANNEE, 1, 1);
+		LocalDate fin = LocalDate.of(ANNEE, 12, 31);
+
+		assertThat(planActionService.rechercherOrigines("PA-ORIGINE-1", AVEC_SERVICE).signalements())
+				.extracting(SignalementOption::id)
+				.containsExactly(premiereOrigine);
+		String codePropose = planActionService.prochainCode();
+		assertThat(codePropose).matches("PA-" + ANNEE + "-\\d{3,}");
+		var plan = planActionService.creer(new PlanActionRequest(
+				"Plan d'action de test", debut, fin, List.of(premiereOrigine, deuxiemeOrigine)), AVEC_SERVICE);
+
+		int prochainNumero = Integer.parseInt(codePropose.substring(codePropose.lastIndexOf('-') + 1)) + 1;
+		assertThat(planActionService.prochainCode())
+				.isEqualTo(String.format("PA-%d-%03d", ANNEE, prochainNumero));
+		assertThat(plan.code()).isEqualTo(codePropose);
+		assertThat(plan.idsOrigines()).containsExactly(premiereOrigine, deuxiemeOrigine);
+		assertThat(jdbc.queryForObject(
+				"SELECT count(*) FROM plan_action_origine WHERE id_plan_action = ?",
+				Integer.class, plan.id())).isEqualTo(2);
+		assertThat(planActionService.rechercherOrigines("PA-ORIGINE-1", AVEC_SERVICE).signalements())
+				.isEmpty();
+	}
+
+	private Integer insererOriginePourPlan(String code, Integer utilisateur, Integer idActivite) {
+		Integer idOrigine = jdbc.queryForObject("""
+				INSERT INTO origine (code, designation, type_origine)
+				VALUES (?, ?, 'AUTRE')
+				RETURNING id_origine
+				""", Integer.class, code, "Origine " + code);
+		jdbc.update("""
+				INSERT INTO activite_origine (id_activite, id_origine, id_utilisateur)
+				VALUES (?, ?, ?)
+				""", idActivite, idOrigine, utilisateur);
+		return idOrigine;
 	}
 
 	@Test

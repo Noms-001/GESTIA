@@ -597,12 +597,11 @@ CREATE INDEX ix_activite_origine_origine ON activite_origine (id_origine);
 CREATE TABLE plan_action_origine (
     id_plan_action INTEGER NOT NULL REFERENCES plan_action(id_plan_action),
     id_origine INTEGER NOT NULL REFERENCES origine(id_origine),
-    est_principale BOOLEAN NOT NULL DEFAULT FALSE,
     PRIMARY KEY (id_plan_action, id_origine)
 );
-CREATE UNIQUE INDEX uq_plan_action_origine_principale ON plan_action_origine (id_plan_action)
-WHERE est_principale = TRUE;
-CREATE INDEX ix_plan_action_origine_origine ON plan_action_origine (id_origine);
+
+CREATE INDEX ix_plan_action_origine_origine
+ON plan_action_origine (id_origine);
 -- ============================================================
 -- HISTORIQUES ET AVANCEMENTS DES ACTIVITES
 -- ============================================================
