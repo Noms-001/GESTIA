@@ -2,6 +2,7 @@ package com.example.backend.repository;
 
 import com.example.backend.dto.ActiviteSuiviResponse;
 import com.example.backend.dto.FiltreActivites;
+import com.example.backend.dto.SignalementActiviteOption;
 import com.example.backend.model.Activite;
 import com.example.backend.model.ObjectifSpecifique;
 import jakarta.persistence.LockModeType;
@@ -43,6 +44,28 @@ public interface ActiviteRepository extends JpaRepository<Activite, Integer> {
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("select a from Activite a where a.id = :id")
 	Optional<Activite> findByIdPourModification(@Param("id") Integer id);
+
+	@Query("""
+			select new com.example.backend.dto.SignalementActiviteOption(
+				a.id, a.code, a.designation)
+			from Activite a
+			where a.parent is null
+			and a.service.id in :services
+			and (exists (
+				select 1 from HistoriqueActivite h
+				where h.activite = a and h.statut.code in :statuts
+				and h.id = (select max(h2.id) from HistoriqueActivite h2 where h2.activite = a))
+				or exists (
+					select 1 from HistoriqueActivite creation
+					where creation.activite = a and creation.utilisateur.matricule = :matricule
+					and creation.id = (select min(h3.id) from HistoriqueActivite h3 where h3.activite = a)))
+			and (:recherche = '' or lower(concat(a.code, ' ', a.designation))
+				like lower(concat('%', :recherche, '%')))
+			order by a.code, a.id
+			""")
+	List<SignalementActiviteOption> rechercherPourSignalement(@Param("services") Collection<Integer> services,
+			@Param("statuts") Collection<String> statuts, @Param("matricule") String matricule,
+			@Param("recherche") String recherche, Pageable pageable);
 
 	/** Activités principales créées par l'utilisateur et dont le statut actuel est l'un de ceux demandés. */
 	@Query("""

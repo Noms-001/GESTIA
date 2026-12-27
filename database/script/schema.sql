@@ -579,17 +579,18 @@ CREATE TABLE origine (
     code VARCHAR(50) NOT NULL,
     designation VARCHAR(255) NOT NULL,
     type_origine VARCHAR(50) NOT NULL,
-    description TEXT,
-    date_creation TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    id_utilisateur INTEGER NOT NULL REFERENCES utilisateur(id_utilisateur),
     CONSTRAINT chk_origine_code CHECK (length(btrim(code)) > 0),
     CONSTRAINT chk_origine_designation CHECK (length(btrim(designation)) > 0),
     CONSTRAINT chk_origine_type CHECK (length(btrim(type_origine)) > 0)
 );
 CREATE INDEX ix_origine_code ON origine (code);
+
 CREATE TABLE activite_origine (
     id_activite INTEGER NOT NULL REFERENCES activite(id_activite),
     id_origine INTEGER NOT NULL REFERENCES origine(id_origine),
+    date_signalement TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    description TEXT,
+    id_utilisateur INTEGER NOT NULL REFERENCES utilisateur(id_utilisateur),
     PRIMARY KEY (id_activite, id_origine)
 );
 CREATE INDEX ix_activite_origine_origine ON activite_origine (id_origine);

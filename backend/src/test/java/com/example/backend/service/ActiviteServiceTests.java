@@ -18,6 +18,8 @@ import com.example.backend.dto.ListeActivitesResponse;
 import com.example.backend.dto.MettreAJourAvancementRequest;
 import com.example.backend.dto.ModifierResponsablesRequest;
 import com.example.backend.dto.ObjectifResponse;
+import com.example.backend.dto.SignalementActiviteLieeResponse;
+import com.example.backend.dto.SignalementRequest;
 import com.example.backend.dto.SuiviResponse;
 import com.example.backend.exception.ConflitException;
 import com.example.backend.exception.DonneesInvalidesException;
@@ -62,6 +64,9 @@ class ActiviteServiceTests {
 
 	@Autowired
 	private LivrableService livrableService;
+
+	@Autowired
+	private SignalementService signalementService;
 
 	@Autowired
 	private NotificationService notificationService;
@@ -656,6 +661,105 @@ class ActiviteServiceTests {
 		assertThat(suiviService.lister(SANS_SERVICE).activites())
 				.extracting(SuiviResponse.ActiviteSuivi::id)
 				.containsExactly(critique.id(), proche.id(), tardive.id());
+	}
+
+	@Test
+	void declareUnSignalementAvecUnCodeProposeEtUnLienVersLActivite() {
+		ActiviteResponse activite = creer(AVEC_SERVICE, null, null, sous("Activité concernée", 1, 2));
+		changerStatut(activite, "VALIDEE");
+		String codePropose = signalementService.prochainCode("INCIDENT");
+
+		var signalement = signalementService.declarer(
+				new SignalementRequest("INCIDENT", "Incident de test", "Description déclarée", activite.id()),
+				AVEC_SERVICE);
+
+		assertThat(signalement.code()).isEqualTo(codePropose);
+		assertThat(signalement.code()).matches("INC-" + ANNEE + "-\\d{3,}");
+		assertThat(signalement.type()).isEqualTo("INCIDENT");
+		assertThat(signalement.description()).isEqualTo("Description déclarée");
+		assertThat(signalement.idActivite()).isEqualTo(activite.id());
+		assertThat(jdbc.queryForObject("""
+				SELECT count(*) FROM origine o
+				JOIN activite_origine ao ON ao.id_origine = o.id_origine
+				WHERE o.code = ? AND ao.id_activite = ?
+				""", Integer.class, signalement.code(), activite.id())).isEqualTo(1);
+		assertThat(signalementService.rechercherActivites(activite.designation(), AVEC_SERVICE).activites())
+				.anySatisfy(option -> assertThat(option.id()).isEqualTo(activite.id()));
+		ActiviteResponse autreActivite = creer(AVEC_SERVICE, null, null, sous("Autre activité", 3, 4));
+		var signalementLie = signalementService.lierExistant(
+				signalement.id(), autreActivite.id(), "Description du lien", AVEC_SERVICE);
+		assertThat(signalementLie.id()).isEqualTo(signalement.id());
+		assertThat(signalementLie.idActivite()).isEqualTo(autreActivite.id());
+		assertThat(signalementLie.description()).isEqualTo("Description du lien");
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM origine WHERE id_origine = ?",
+				Integer.class, signalement.id())).isEqualTo(1);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM activite_origine WHERE id_origine = ?",
+				Integer.class, signalement.id())).isEqualTo(2);
+		assertThatThrownBy(() -> signalementService.lierExistant(
+				signalement.id(), autreActivite.id(), null, AVEC_SERVICE))
+			.isInstanceOf(ConflitException.class)
+			.hasMessageContaining("déjà lié");
+		assertThat(signalementService.rechercherExistants(signalement.code(), AVEC_SERVICE).signalements())
+				.anySatisfy(existant -> assertThat(existant.id()).isEqualTo(signalement.id()));
+		assertThat(signalementService.prochainCode("RISQUE"))
+				.matches("RSQ-" + ANNEE + "-\\d{3,}");
+		assertThat(signalementService.prochainCode("AUTRE"))
+				.matches("AUT-" + ANNEE + "-\\d{3,}");
+		assertThatThrownBy(() -> signalementService.declarer(
+				new SignalementRequest("INCONNU", "Type non valide", null, activite.id()), AVEC_SERVICE))
+			.isInstanceOf(DonneesInvalidesException.class)
+			.hasMessageContaining("Incident, Risque ou Autre");
+	}
+
+	@Test
+	void rechercheEtLieUnSignalementDUnTypeQuelconque() {
+		ActiviteResponse activiteSource = creer(AVEC_SERVICE, null, null);
+		ActiviteResponse activiteCible = creer(AVEC_SERVICE, null, null);
+		Integer utilisateur = jdbc.queryForObject(
+				"SELECT id_utilisateur FROM utilisateur WHERE matricule = ?", Integer.class, AVEC_SERVICE);
+		Integer idOrigine = jdbc.queryForObject("""
+				INSERT INTO origine (code, designation, type_origine)
+				VALUES ('OBS-TEST-001', 'Observation de test', 'OBSERVATION')
+				RETURNING id_origine
+				""", Integer.class);
+		jdbc.update("INSERT INTO activite_origine (id_activite, id_origine, id_utilisateur) VALUES (?, ?, ?)",
+				activiteSource.id(), idOrigine, utilisateur);
+
+		assertThat(signalementService.rechercherExistants("OBS-TEST-001", AVEC_SERVICE).signalements())
+				.anySatisfy(option -> {
+					assertThat(option.id()).isEqualTo(idOrigine);
+					assertThat(option.type()).isEqualTo("OBSERVATION");
+				});
+		assertThat(signalementService.lierExistant(idOrigine, activiteCible.id(), null, AVEC_SERVICE).type())
+				.isEqualTo("OBSERVATION");
+	}
+
+	@Test
+	void listeLesSignalementsAvecLeursActivitesRattachees() {
+		ActiviteResponse activite = creer(AVEC_SERVICE, null, null);
+		Integer utilisateur = jdbc.queryForObject(
+				"SELECT id_utilisateur FROM utilisateur WHERE matricule = ?", Integer.class, AVEC_SERVICE);
+		Integer idOrigine = jdbc.queryForObject("""
+				INSERT INTO origine (code, designation, type_origine)
+				VALUES ('SIG-LISTE-TEST', 'Signalement pour la liste', 'OBSERVATION')
+				RETURNING id_origine
+				""", Integer.class);
+		jdbc.update("""
+				INSERT INTO activite_origine
+					(id_activite, id_origine, description, id_utilisateur)
+				VALUES (?, ?, 'Description de test', ?)
+				""", activite.id(), idOrigine, utilisateur);
+
+		var liste = signalementService.lister("SIG-LISTE-TEST", 0, AVEC_SERVICE);
+		var detail = signalementService.consulter(idOrigine, AVEC_SERVICE);
+
+		assertThat(liste.total()).isEqualTo(1);
+		assertThat(liste.signalements()).anySatisfy(option -> assertThat(option.id()).isEqualTo(idOrigine));
+		assertThat(detail.activites()).extracting(SignalementActiviteLieeResponse::id)
+				.containsExactly(activite.id());
+		assertThat(detail.activites().getFirst().description()).isEqualTo("Description de test");
+		assertThat(detail.activites().getFirst().nomDeclarant()).isEqualTo("Nom");
+		assertThat(detail.activites().getFirst().prenomDeclarant()).isEqualTo("Prenom");
 	}
 
 	@Test
