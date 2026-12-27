@@ -51,6 +51,12 @@ public class Activite {
 	@Column(name = "date_fin_prevue")
 	private LocalDate dateFinPrevue;
 
+	@Column(name = "date_debut_reelle")
+	private LocalDate dateDebutReelle;
+
+	@Column(name = "date_fin_reelle")
+	private LocalDate dateFinReelle;
+
 	@ManyToOne(fetch = FetchType.LAZY)
 	@JoinColumn(name = "id_activite_parent")
 	private Activite parent;

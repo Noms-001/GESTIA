@@ -56,7 +56,14 @@ export function versEnregistrement(activite: Activite): EnregistrementActivite {
     idType: activite.type?.id ?? null,
     idSite: activite.site?.id ?? null,
     idPriorite: activite.priorite?.id ?? null,
-    sousActivites: activite.sousActivites,
+    sousActivites: activite.sousActivites.map(
+      ({ id, designation, dateDebutPrevue, dateFinPrevue }) => ({
+        id,
+        designation,
+        dateDebutPrevue,
+        dateFinPrevue,
+      }),
+    ),
     resultats: activite.resultats,
     idsIndicateurs: activite.indicateurs.map((i) => i.id),
   }

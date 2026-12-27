@@ -79,6 +79,12 @@ const router = createRouter({
       meta: { espace: 'pro' },
     },
     {
+      path: '/pro/activites/demarrage',
+      name: 'pro-demarrage',
+      component: () => import('../views/DemarrageView.vue'),
+      meta: { espace: 'pro' },
+    },
+    {
       path: '/pro/activites/rejetees',
       name: 'pro-activites-rejetees',
       component: () => import('../views/ActivitesRejeteesView.vue'),

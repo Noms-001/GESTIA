@@ -111,6 +111,35 @@ public class AffectationService {
 				.toList());
 	}
 
+	@Transactional(readOnly = true)
+	public ServiceAffectation consulter(Integer idActivite, String matricule) {
+		Utilisateur utilisateur = perimetreService.utilisateur(matricule);
+		Activite activite = activiteRepository.findById(idActivite)
+				.filter(Activite::estPrincipale)
+				.orElseThrow(this::introuvable);
+		ServiceDepartement service = activite.getService();
+		perimetreService.serviceAutorise(utilisateur, service.getId());
+
+		List<Utilisateur> membres = utilisateurRepository.findAffectables(service.getId(),
+				service.getDepartement().getId());
+		List<Option> options = membres.stream()
+				.map(membre -> new Option(membre.getId(), membre.nomComplet()))
+				.toList();
+		List<Integer> idsAffectations = Stream.concat(Stream.of(activite),
+				activite.getSousActivites().stream()).map(Activite::getId).toList();
+		Map<Integer, List<AffectationLigne>> affectations = affectationRepository
+				.lignesAffectation(idsAffectations)
+				.stream()
+				.collect(Collectors.groupingBy(AffectationLigne::idActivite));
+		boolean estDecideur = affectationRepository.activitesDecidees(utilisateur.getId(),
+				List.of(activite.getId())).contains(activite.getId());
+		boolean estAffectable = membres.stream().anyMatch(membre -> membre.getId().equals(utilisateur.getId()));
+
+		ActiviteAffectation detail = reponse(activite, affectations, utilisateur.getId(), estDecideur,
+				estAffectable);
+		return new ServiceAffectation(service.getId(), service.getNom(), options, List.of(detail));
+	}
+
 	@Transactional
 	public void confirmer(Integer idActivite, ConfirmerAffectationRequest requete, String matricule) {
 		Activite activite = trouverAffectable(idActivite, matricule);
@@ -236,9 +265,8 @@ public class AffectationService {
 		}
 		Set<Integer> membres = membresDuService(activite);
 		if (!membres.contains(utilisateur.getId())
-				|| !affectationRepository.estResponsableOuSuppleant(activite.getId(), utilisateur.getId())) {
-			throw new ConflitException(
-					"Seul le responsable ou son suppléant peut affecter les sous-activités.");
+				|| !affectationRepository.estResponsable(activite.getId(), utilisateur.getId())) {
+			throw new ConflitException("Seul le responsable peut affecter les sous-activités.");
 		}
 
 		Map<Integer, Activite> sousActivites = activite.getSousActivites()
@@ -346,17 +374,18 @@ public class AffectationService {
 				.filter(ligne -> PARTICIPANT.equals(ligne.codeRole()))
 				.map(AffectationLigne::idUtilisateur)
 				.toList();
-		boolean peutGererAffectation = estAffectable && lignes.stream()
+		boolean statutAffectable = CircuitService.VALIDEE.equals(activite.statutActuel().getCode());
+		boolean peutGererAffectation = statutAffectable && estAffectable && lignes.stream()
 				.anyMatch(ligne -> idUtilisateur.equals(ligne.idUtilisateur())
 						&& (RESPONSABLE.equals(ligne.codeRole()) || SUPPLEANT.equals(ligne.codeRole())));
-		boolean peutAffecterSousActivites = estAffectable && lignes.stream()
-				.anyMatch(ligne -> idUtilisateur.equals(ligne.idUtilisateur())
-						&& (RESPONSABLE.equals(ligne.codeRole()) || SUPPLEANT.equals(ligne.codeRole())));
-		boolean peutModifierResponsables = estDecideur && estAffectable;
+		boolean peutAffecterSousActivites = statutAffectable && estAffectable && responsable != null
+				&& idUtilisateur.equals(responsable.idUtilisateur());
+		boolean peutModifierResponsables = statutAffectable && confirmee && estDecideur && estAffectable;
 		AffectationLigne affecteur = responsable == null ? suppleant : responsable;
 		return new ActiviteAffectation(activite.getId(), activite.getCode(), activite.getDesignation(),
 				id(responsable), nom(responsable), id(suppleant), nom(suppleant), participants, confirmee,
-				affecteur == null ? null : affecteur.dateAffectation(), !confirmee && estDecideur && estAffectable,
+				affecteur == null ? null : affecteur.dateAffectation(),
+				statutAffectable && !confirmee && estDecideur && estAffectable,
 				peutGererAffectation, peutAffecterSousActivites, peutModifierResponsables,
 				activite.getSousActivites()
 						.stream()

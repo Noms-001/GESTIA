@@ -51,6 +51,9 @@ class ActiviteServiceTests {
 	private AffectationService affectationService;
 
 	@Autowired
+	private DemarrageService demarrageService;
+
+	@Autowired
 	private NotificationService notificationService;
 
 	@Autowired
@@ -292,8 +295,12 @@ class ActiviteServiceTests {
 		var repartition = new AffecterSousActivitesRequest(List.of(
 				new AffecterSousActivitesRequest.SousActivite(
 						sousActivite.id(), List.of(participant, participantAjoute))));
-		affectationService.affecterSousActivites(activite.id(), repartition, "T-SUPPLEANT");
-		affectationService.affecterSousActivites(activite.id(), repartition, "T-SUPPLEANT");
+		affectationService.affecterSousActivites(activite.id(), repartition, AVEC_SERVICE);
+		assertThatThrownBy(() -> affectationService.affecterSousActivites(
+				activite.id(), repartition, "T-SUPPLEANT"))
+			.isInstanceOf(ConflitException.class)
+			.hasMessageContaining("Seul le responsable");
+		affectationService.affecterSousActivites(activite.id(), repartition, AVEC_SERVICE);
 		assertThat(jdbc.queryForObject("""
 				SELECT count(*) FROM affectation
 				WHERE id_activite = ? AND date_desaffectation IS NULL""",
@@ -322,13 +329,19 @@ class ActiviteServiceTests {
 				participantAjoute);
 		assertThat(responsableVue.sousActivites().getFirst().idsParticipants())
 				.containsExactly(participant, participantAjoute);
+		var detailAffectation = affectationService.consulter(activite.id(), "T-PARTICIPANT");
+		assertThat(detailAffectation.activites()).hasSize(1);
+		assertThat(detailAffectation.activites().getFirst().responsable()).isEqualTo("Prenom Nom");
+		assertThat(detailAffectation.activites().getFirst().idsParticipants())
+				.containsExactly(participant, membreDuDepartement, participantAjoute);
+		assertThat(detailAffectation.activites().getFirst().peutGererAffectation()).isFalse();
 		var suppleantVue = affectationService.lister("T-SUPPLEANT").services().stream()
 				.flatMap(service -> service.activites().stream())
 				.filter(element -> element.id().equals(activite.id()))
 				.findFirst()
 				.orElseThrow();
 		assertThat(suppleantVue.peutGererAffectation()).isTrue();
-		assertThat(suppleantVue.peutAffecterSousActivites()).isTrue();
+		assertThat(suppleantVue.peutAffecterSousActivites()).isFalse();
 		assertThat(affectationService.lister("T-PARTICIPANT").services().stream()
 				.flatMap(service -> service.activites().stream())
 				.noneMatch(element -> element.id().equals(activite.id()))).isTrue();
@@ -447,7 +460,83 @@ class ActiviteServiceTests {
 	}
 
 	@Test
-	void seulLeResponsableOuLeSuppleantPeutAffecterLesSousActivitesEtLesParticipantsDoiventEtrePreaffectes() {
+	void demarreUneActiviteQuandToutesSesSousActivitesSontAffectees() {
+		rolesAffectation();
+		ActiviteResponse activite = creer(AVEC_SERVICE, null, null,
+				sous("Première sous-activité", 1, 2), sous("Deuxième sous-activité", 3, 4));
+		changerStatut(activite, "VALIDEE");
+		ajouterDecisionValidee(activite.id(), SANS_SERVICE);
+		Integer participant = jdbc.queryForObject(
+				"SELECT id_utilisateur FROM utilisateur WHERE matricule = ?", Integer.class, SANS_SERVICE);
+		List<ActiviteResponse.SousActivite> sousActivites = activite.sousActivites();
+		affectationService.confirmer(activite.id(),
+				new ConfirmerAffectationRequest(jdbc.queryForObject(
+						"SELECT id_utilisateur FROM utilisateur WHERE matricule = ?", Integer.class, AVEC_SERVICE),
+						null, List.of(participant)),
+				SANS_SERVICE);
+		affectationService.affecterSousActivites(activite.id(), new AffecterSousActivitesRequest(List.of(
+				new AffecterSousActivitesRequest.SousActivite(sousActivites.get(0).id(), List.of(participant)),
+				new AffecterSousActivitesRequest.SousActivite(sousActivites.get(1).id(), List.of()))),
+				AVEC_SERVICE);
+
+		var avantAffectationComplete = demarrageService.lister(AVEC_SERVICE).activites().getFirst();
+		assertThat(avantAffectationComplete.peutDemarrer()).isFalse();
+		assertThat(avantAffectationComplete.raisonDemarrage()).contains("chaque sous-activité");
+		assertThatThrownBy(() -> demarrageService.demarrer(activite.id(), AVEC_SERVICE))
+				.isInstanceOf(ConflitException.class)
+				.hasMessageContaining("chaque sous-activité");
+		assertThatThrownBy(() -> demarrageService.demarrer(activite.id(), SANS_SERVICE))
+				.isInstanceOf(ConflitException.class)
+				.hasMessageContaining("Seul le responsable");
+
+		affectationService.affecterSousActivites(activite.id(), new AffecterSousActivitesRequest(List.of(
+				new AffecterSousActivitesRequest.SousActivite(sousActivites.get(0).id(), List.of(participant)),
+				new AffecterSousActivitesRequest.SousActivite(sousActivites.get(1).id(), List.of(participant)))),
+				AVEC_SERVICE);
+		assertThat(demarrageService.lister(AVEC_SERVICE).activites().getFirst().peutDemarrer()).isTrue();
+		demarrageService.demarrer(activite.id(), AVEC_SERVICE);
+		assertThat(activiteService.consulter(activite.id(), AVEC_SERVICE).statut().code())
+				.isEqualTo("NON_COMMENCEE");
+		var activitePourParticipant = demarrageService.lister(SANS_SERVICE).activites().getFirst();
+		assertThat(activitePourParticipant.sousActivites())
+				.filteredOn(sousActivite -> sousActivite.id().equals(sousActivites.getFirst().id()))
+				.extracting(sousActivite -> sousActivite.peutDemarrer())
+				.containsExactly(true);
+		assertThat(notificationService.lister(SANS_SERVICE))
+				.anySatisfy(notification -> {
+					assertThat(notification.titre()).isEqualTo("Activité démarrée : " + activite.code());
+					assertThat(notification.message())
+							.contains("Le responsable ou son suppléant a démarré l'activité « "
+									+ activite.designation() + " » (" + activite.code() + ").")
+							.doesNotContain("%s");
+				});
+
+		assertThatThrownBy(() -> demarrageService.demarrerSousActivite(
+				activite.id(), sousActivites.get(0).id(), AVEC_SERVICE))
+				.isInstanceOf(ConflitException.class)
+				.hasMessageContaining("participant affecté");
+		LocalDate dateDebutReelle = demarrageService.demarrerSousActivite(
+				activite.id(), sousActivites.get(0).id(), SANS_SERVICE);
+		ActiviteResponse enCours = activiteService.consulter(activite.id(), AVEC_SERVICE);
+		assertThat(enCours.statut().code()).isEqualTo("EN_COURS");
+		assertThat(dateDebutReelle).isEqualTo(LocalDate.now());
+		assertThat(enCours.sousActivites().getFirst().dateDebutReelle()).isEqualTo(dateDebutReelle);
+		assertThat(enCours.sousActivites().getFirst().dateFinReelle()).isNull();
+		var activiteDansLaListeDemarrage = demarrageService.lister(SANS_SERVICE).activites().getFirst();
+		assertThat(activiteDansLaListeDemarrage.codeStatut()).isEqualTo("EN_COURS");
+		assertThat(activiteDansLaListeDemarrage.sousActivites().getFirst().dateDebutReelle())
+				.isEqualTo(dateDebutReelle);
+		entityManager.flush();
+		assertThat(jdbc.queryForObject(
+				"SELECT date_debut_reelle FROM activite WHERE id_activite = ?",
+				LocalDate.class, activite.id())).isEqualTo(LocalDate.now());
+		assertThat(jdbc.queryForObject(
+				"SELECT date_debut_reelle FROM activite WHERE id_activite = ?",
+				LocalDate.class, sousActivites.get(0).id())).isEqualTo(LocalDate.now());
+	}
+
+	@Test
+	void seulLeResponsablePeutAffecterLesSousActivitesEtLesParticipantsDoiventEtrePreaffectes() {
 		rolesAffectation();
 		Integer responsable = inserer("""
 				INSERT INTO utilisateur (matricule, nom, prenom, email, id_poste, id_departement, id_service)
@@ -475,7 +564,7 @@ class ActiviteServiceTests {
 						new AffecterSousActivitesRequest.SousActivite(sousActivite.id(), List.of()))),
 				AVEC_SERVICE))
 			.isInstanceOf(ConflitException.class)
-			.hasMessageContaining("responsable ou son suppléant");
+			.hasMessageContaining("Seul le responsable");
 
 		assertThatThrownBy(() -> affectationService.affecterSousActivites(activite.id(),
 				new AffecterSousActivitesRequest(List.of(

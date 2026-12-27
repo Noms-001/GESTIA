@@ -471,7 +471,8 @@ public class ActiviteService {
 					.stream()
 					.map(sousActivite -> new ActiviteResponse.SousActivite(sousActivite.getId(),
 							sousActivite.getCode(), sousActivite.getDesignation(), sousActivite.getDateDebutPrevue(),
-							sousActivite.getDateFinPrevue()))
+							sousActivite.getDateFinPrevue(), sousActivite.getDateDebutReelle(),
+							sousActivite.getDateFinReelle()))
 					.toList(),
 				activite.getResultats()
 					.stream()

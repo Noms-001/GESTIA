@@ -22,7 +22,7 @@ public record ActiviteResponse(Integer id, String code, String reference, String
 	}
 
 	public record SousActivite(Integer id, String code, String designation, LocalDate dateDebutPrevue,
-			LocalDate dateFinPrevue) {
+			LocalDate dateFinPrevue, LocalDate dateDebutReelle, LocalDate dateFinReelle) {
 	}
 
 	public record Resultat(Integer id, String designation) {

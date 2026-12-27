@@ -4,11 +4,15 @@ import type {
   AffecterSousActivites,
   ConfirmerAffectation,
   ModifierResponsables,
+  ServiceAffectation,
 } from '@/types/affectation'
 import { requete } from './http'
 
 export const affectationService = {
   lister: () => requete<Affectations>('pro', '/affectations'),
+
+  consulter: (idActivite: number) =>
+    requete<ServiceAffectation>('pro', `/affectations/${idActivite}`),
 
   confirmer: (idActivite: number, affectation: ConfirmerAffectation) =>
     requete<void>('pro', `/affectations/${idActivite}/confirmation`, {

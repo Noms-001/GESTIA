@@ -52,6 +52,11 @@ export interface SousActivite {
   dateFinPrevue: string
 }
 
+export interface SousActiviteDetail extends SousActivite {
+  dateDebutReelle: string | null
+  dateFinReelle: string | null
+}
+
 export interface Resultat {
   id: number | null
   designation: string
@@ -129,7 +134,7 @@ export interface Activite {
   dateFinPrevue: string | null
   creePar: string
   dateCreation: string
-  sousActivites: SousActivite[]
+  sousActivites: SousActiviteDetail[]
   resultats: Resultat[]
   indicateurs: Indicateur[]
   etapes: EtapesCircuit

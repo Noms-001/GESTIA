@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import AffectationActiviteSection from '@/components/AffectationActiviteSection.vue'
 import ActionsValidation from '@/components/ActionsValidation.vue'
 import BarrePagination from '@/components/BarrePagination.vue'
 import BoutonSoumettre from '@/components/BoutonSoumettre.vue'
@@ -11,6 +12,7 @@ import EditeurResultats from '@/components/EditeurResultats.vue'
 import EditeurSousActivites from '@/components/EditeurSousActivites.vue'
 import EspaceLayout from '@/components/EspaceLayout.vue'
 import { activiteService } from '@/services/activiteService'
+import { demarrageService } from '@/services/demarrageService'
 import { messageErreur } from '@/services/http'
 import {
   LIBELLES_TYPE_INDICATEUR,
@@ -20,6 +22,7 @@ import {
   type Resultat,
   type SousActivite,
 } from '@/types/activite'
+import type { ActiviteDemarrage, SousActiviteDemarrage } from '@/types/demarrage'
 import {
   erreurResultats,
   erreurSousActivites,
@@ -35,8 +38,34 @@ type Section = 'sousActivites' | 'resultats' | 'indicateurs'
 
 const props = defineProps<{ id: number }>()
 const router = useRouter()
+const STATUTS_AVEC_AFFECTATION = new Set([
+  'VALIDEE',
+  'NON_COMMENCEE',
+  'EN_COURS',
+  'TERMINEE',
+  'ANNULEE',
+  'SUSPENDUE',
+  'REPORTEE',
+])
 
 const activite = ref<Activite>()
+const demarrage = ref<ActiviteDemarrage>()
+const erreurDemarrage = ref('')
+const sousActiviteAConfirmer = ref<SousActiviteDemarrage | null>(null)
+const afficherAffectation = computed(() =>
+  STATUTS_AVEC_AFFECTATION.has(activite.value?.statut.code ?? ''),
+)
+const afficherActionsDemarrage = computed(() =>
+  ['NON_COMMENCEE', 'EN_COURS'].includes(activite.value?.statut.code ?? ''),
+)
+const demarrageParSousActivite = computed(
+  () =>
+    new Map<number, SousActiviteDemarrage>(
+      (demarrage.value?.sousActivites ?? []).map(
+        (sousActivite) => [sousActivite.id, sousActivite] as const,
+      ),
+    ),
+)
 const erreur = ref('')
 const erreurSection = ref('')
 const succes = ref((history.state as { message?: string } | null)?.message ?? '')
@@ -69,10 +98,40 @@ const peutModifier = computed(() => !!activite.value?.modifiable && section.valu
 onMounted(async () => {
   try {
     activite.value = await activiteService.consulter(props.id)
+    await chargerDemarrages()
   } catch (e) {
     erreur.value = messageErreur(e)
   }
 })
+
+async function chargerDemarrages() {
+  demarrage.value = undefined
+  erreurDemarrage.value = ''
+  if (!afficherActionsDemarrage.value) return
+
+  try {
+    const reponse = await demarrageService.lister()
+    demarrage.value = reponse.activites.find((element) => element.id === props.id)
+  } catch (e) {
+    erreurDemarrage.value = messageErreur(e)
+  }
+}
+
+function demarrageSousActivite(id: number | null) {
+  return id === null ? undefined : demarrageParSousActivite.value.get(id)
+}
+
+async function demarrerSousActivite() {
+  const sousActivite = sousActiviteAConfirmer.value
+  if (!sousActivite) return
+
+  const dateDebutReelle = await demarrageService.demarrerSousActivite(props.id, sousActivite.id)
+  await recharger(`La sous-activité « ${sousActivite.designation} » a été démarrée.`)
+  const sousActiviteActualisee = activite.value?.sousActivites.find(
+    (element) => element.id === sousActivite.id,
+  )
+  if (sousActiviteActualisee) sousActiviteActualisee.dateDebutReelle = dateDebutReelle
+}
 
 /** Repart des données à jour, puis place le curseur sur l'ajout. */
 async function ouvrir(choix: Section) {
@@ -125,6 +184,7 @@ async function recharger(message: string) {
   erreur.value = ''
   try {
     activite.value = await activiteService.consulter(props.id)
+    await chargerDemarrages()
   } catch (e) {
     erreur.value = messageErreur(e)
   }
@@ -268,6 +328,7 @@ async function apresSuppression(message: string) {
         </dl>
       </section>
 
+      <AffectationActiviteSection v-if="afficherAffectation" :id="activite.id" />
       <section class="carte" aria-labelledby="titre-sous-activites">
         <div class="barre">
           <h2 id="titre-sous-activites">Sous-activités</h2>
@@ -280,6 +341,10 @@ async function apresSuppression(message: string) {
             Ajouter ou modifier
           </button>
         </div>
+        <p v-if="afficherActionsDemarrage">
+          Seuls les participants affectés peuvent démarrer leur sous-activité avec le bouton de sa
+          ligne.
+        </p>
         <form v-if="section === 'sousActivites'" novalidate @submit.prevent="demanderConfirmation">
           <EditeurSousActivites ref="editeurSousActivites" v-model="sousActivites" />
           <p v-if="erreurSection" class="message-erreur" role="alert">{{ erreurSection }}</p>
@@ -292,23 +357,42 @@ async function apresSuppression(message: string) {
           <table>
             <thead>
               <tr>
-                <th scope="col">Code</th>
-                <th scope="col">Désignation</th>
+                <th scope="col">Code et désignation</th>
                 <th scope="col">Début prévu</th>
                 <th scope="col">Fin prévue</th>
+                <th scope="col">Début réel</th>
+                <th scope="col">Fin réelle</th>
+                <th v-if="afficherActionsDemarrage" scope="col">Action</th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="sousActivite in sousActivitesAffichees" :key="sousActivite.id!">
-                <td class="insecable">{{ sousActivite.code }}</td>
-                <td>{{ sousActivite.designation }}</td>
+                <td>
+                  <strong class="insecable">{{ sousActivite.code }}</strong>
+                  <div>{{ sousActivite.designation }}</div>
+                </td>
                 <td>{{ formaterDate(sousActivite.dateDebutPrevue) }}</td>
                 <td>{{ formaterDate(sousActivite.dateFinPrevue) }}</td>
+                <td>{{ formaterDate(sousActivite.dateDebutReelle) }}</td>
+                <td>{{ formaterDate(sousActivite.dateFinReelle) }}</td>
+                <td v-if="afficherActionsDemarrage">
+                  <button
+                    v-if="demarrageSousActivite(sousActivite.id)?.peutDemarrer"
+                    type="button"
+                    class="valider"
+                    @click="sousActiviteAConfirmer = demarrageSousActivite(sousActivite.id) ?? null"
+                  >
+                    Démarrer
+                  </button>
+                  <span v-else-if="sousActivite.dateDebutReelle" class="etiquette"> Démarrée </span>
+                  <span v-else>–</span>
+                </td>
               </tr>
             </tbody>
           </table>
         </div>
-        <p v-else>Aucune sous-activité.</p>
+        <p v-if="erreurDemarrage" class="message-erreur" role="alert">{{ erreurDemarrage }}</p>
+        <p v-else-if="!activite.sousActivites.length">Aucune sous-activité.</p>
         <BarrePagination
           v-if="section !== 'sousActivites'"
           v-model="page"
@@ -388,6 +472,16 @@ async function apresSuppression(message: string) {
         <p>
           <strong>{{ activite.code }}</strong> – {{ activite.designation }}
         </p>
+      </DialogueAction>
+
+      <DialogueAction
+        v-if="sousActiviteAConfirmer"
+        titre="Démarrer la sous-activité ?"
+        action="Confirmer le démarrage"
+        :enregistrer="demarrerSousActivite"
+        @fermer="sousActiviteAConfirmer = null"
+      >
+        <p>Confirmez le démarrage de « {{ sousActiviteAConfirmer.designation }} ».</p>
       </DialogueAction>
     </template>
     <p v-else-if="!erreur">Chargement…</p>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import DialogueAction from '@/components/DialogueAction.vue'
 import EspaceLayout from '@/components/EspaceLayout.vue'
 import { affectationService } from '@/services/affectationService'
@@ -9,16 +10,8 @@ import type {
   AjouterParticipants,
   AffecterSousActivites,
   ConfirmerAffectation,
-  ModifierResponsables,
 } from '@/types/affectation'
 import type { ServiceAffectation } from '@/types/affectation'
-
-type EditionResponsables = {
-  activite: ActiviteAffectation
-  service: ServiceAffectation
-  idResponsable: number | null
-  idSuppleant: number | null
-}
 
 type ContexteModal = {
   activite: ActiviteAffectation
@@ -28,6 +21,7 @@ type ContexteModal = {
 const ACTIVITES_PAR_PAGE = 5
 const SOUS_ACTIVITES_PAR_PAGE = 5
 
+const router = useRouter()
 const services = ref<ServiceAffectation[]>([])
 const chargement = ref(true)
 const enregistrementParticipants = ref(false)
@@ -39,8 +33,9 @@ const reponseCompatible = ref(true)
 const erreur = ref('')
 const succes = ref('')
 const aConfirmer = ref<ActiviteAffectation | null>(null)
-const aModifierResponsables = ref<EditionResponsables | null>(null)
+const aConfirmerSousActivites = ref<ActiviteAffectation | null>(null)
 const participantsAAjouter = ref<Record<number, number[]>>({})
+const affectationsInitiales = ref<Record<number, ConfirmerAffectation>>({})
 
 // ── État des modales ─────────────────────────────────────────────
 const modalSousActivites = ref<ContexteModal | null>(null)
@@ -51,11 +46,19 @@ const erreurModal = ref('')
 const pageParService = ref<Record<number, number>>({})
 const pageSousActivites = ref<Record<number, number>>({})
 
+function sousActivitesToutesAffectees(activite: ActiviteAffectation) {
+  return (
+    activite.sousActivites.length > 0 &&
+    activite.sousActivites.every((sousActivite) => sousActivite.idsParticipants.length > 0)
+  )
+}
+
 async function charger() {
   chargement.value = true
   erreur.value = ''
   services.value = []
   participantsAAjouter.value = {}
+  affectationsInitiales.value = {}
   try {
     const reponse = await affectationService.lister()
     const resultats = reponse?.services
@@ -67,36 +70,63 @@ async function charger() {
     }
 
     reponseCompatible.value = true
-    services.value = resultats.map((service) => ({
-      ...service,
-      utilisateurs: Array.isArray(service.utilisateurs) ? service.utilisateurs : [],
-      activites: Array.isArray(service.activites)
-        ? service.activites.map((activite) => ({
-            ...activite,
-            idsParticipants: Array.isArray(activite.idsParticipants)
-              ? activite.idsParticipants
-              : [],
-            peutAffecterInitial:
-              activite.peutAffecterInitial ??
-              (!activite.confirmee && !activite.peutAffecterSousActivites),
-            peutGererAffectation:
-              activite.peutGererAffectation ?? Boolean(activite.peutAffecterSousActivites),
-            peutAffecterSousActivites: activite.peutAffecterSousActivites ?? false,
-            peutModifierResponsables: activite.peutModifierResponsables ?? false,
-            sousActivites: Array.isArray(activite.sousActivites)
-              ? activite.sousActivites.map((sousActivite) => ({
-                  ...sousActivite,
-                  idsParticipants: Array.isArray(sousActivite.idsParticipants)
-                    ? sousActivite.idsParticipants
-                    : [],
-                }))
-              : [],
-          }))
-        : [],
-    }))
+    services.value = resultats
+      .map((service) => ({
+        ...service,
+        utilisateurs: Array.isArray(service.utilisateurs) ? service.utilisateurs : [],
+        activites: Array.isArray(service.activites)
+          ? service.activites.map((activite) => ({
+              ...activite,
+              idsParticipants: Array.isArray(activite.idsParticipants)
+                ? activite.idsParticipants
+                : [],
+              peutAffecterInitial:
+                activite.peutAffecterInitial ??
+                (!activite.confirmee && !activite.peutAffecterSousActivites),
+              peutGererAffectation:
+                activite.peutGererAffectation ?? Boolean(activite.peutAffecterSousActivites),
+              peutAffecterSousActivites: activite.peutAffecterSousActivites ?? false,
+              peutModifierResponsables: activite.peutModifierResponsables ?? false,
+              sousActivites: Array.isArray(activite.sousActivites)
+                ? activite.sousActivites.map((sousActivite) => ({
+                    ...sousActivite,
+                    idsParticipants: Array.isArray(sousActivite.idsParticipants)
+                      ? sousActivite.idsParticipants
+                      : [],
+                  }))
+                : [],
+            }))
+          : [],
+      }))
+      .map((service) => ({
+        ...service,
+        activites: service.activites.filter(
+          (activite) =>
+            !sousActivitesToutesAffectees(activite) &&
+            (activite.peutAffecterInitial ||
+              activite.peutGererAffectation ||
+              activite.peutModifierResponsables),
+        ),
+      }))
+      .filter((service) => service.activites.length > 0)
     participantsAAjouter.value = Object.fromEntries(
       services.value.flatMap((service) =>
         service.activites.map((activite) => [activite.id, [] as number[]]),
+      ),
+    )
+    affectationsInitiales.value = Object.fromEntries(
+      services.value.flatMap((service) =>
+        service.activites.map(
+          (activite) =>
+            [
+              activite.id,
+              {
+                idResponsable: activite.idResponsable,
+                idSuppleant: activite.idSuppleant,
+                idsParticipants: [...activite.idsParticipants],
+              },
+            ] as const,
+        ),
       ),
     )
   } catch (e) {
@@ -224,19 +254,30 @@ watch([recherche, serviceFiltre, onglet], () => {
 })
 
 // ── Helpers équipe ───────────────────────────────────────────────
+function brouillonAffectation(activite: ActiviteAffectation): ConfirmerAffectation {
+  const brouillon = affectationsInitiales.value[activite.id]
+  if (!brouillon)
+    throw new Error("Les choix d'affectation ne sont plus disponibles. Rechargez la page.")
+
+  return brouillon
+}
+
 function requeteAffectation(activite: ActiviteAffectation): ConfirmerAffectation {
+  const brouillon = brouillonAffectation(activite)
   return {
-    idResponsable: activite.idResponsable,
-    idSuppleant: activite.idSuppleant,
-    idsParticipants: activite.idsParticipants.filter(
-      (id) => id !== activite.idResponsable && id !== activite.idSuppleant,
+    idResponsable: brouillon.idResponsable,
+    idSuppleant: brouillon.idSuppleant,
+    idsParticipants: brouillon.idsParticipants.filter(
+      (id) => id !== brouillon.idResponsable && id !== brouillon.idSuppleant,
     ),
   }
 }
 
 function participantsInitialisables(activite: ActiviteAffectation, service: ServiceAffectation) {
+  const brouillon = brouillonAffectation(activite)
   return service.utilisateurs.filter(
-    (personne) => personne.id !== activite.idResponsable && personne.id !== activite.idSuppleant,
+    (personne) =>
+      personne.id !== brouillon?.idResponsable && personne.id !== brouillon?.idSuppleant,
   )
 }
 
@@ -264,45 +305,14 @@ async function confirmer() {
   if (!activite) return
 
   await affectationService.confirmer(activite.id, requeteAffectation(activite))
-  succes.value = `L'équipe de l'activité ${activite.code} est affectée. Le responsable et son suppléant peuvent gérer les participants et les répartir sur les sous-activités.`
   aConfirmer.value = null
-  await charger()
-}
-
-function ouvrirModificationResponsables(
-  activite: ActiviteAffectation,
-  service: ServiceAffectation,
-) {
-  aModifierResponsables.value = {
-    activite,
-    service,
-    idResponsable: activite.idResponsable,
-    idSuppleant: activite.idSuppleant,
-  }
-}
-
-function personnesAdmissiblesPourRole(
-  service: ServiceAffectation,
-  idAutreRole: number | null,
-  activite: ActiviteAffectation,
-) {
-  return service.utilisateurs.filter(
-    (personne) => personne.id !== idAutreRole && !activite.idsParticipants.includes(personne.id),
-  )
-}
-
-async function modifierResponsables() {
-  const edition = aModifierResponsables.value
-  if (!edition) return
-
-  const requete: ModifierResponsables = {
-    idResponsable: edition.idResponsable,
-    idSuppleant: edition.idSuppleant,
-  }
-  await affectationService.modifierResponsables(edition.activite.id, requete)
-  succes.value = `Les responsabilités de l'activité ${edition.activite.code} ont été modifiées.`
-  aModifierResponsables.value = null
-  await charger()
+  await router.push({
+    name: 'pro-activite',
+    params: { id: activite.id },
+    state: {
+      message: `L'équipe de l'activité ${activite.code} est affectée. La gestion continue depuis son détail.`,
+    },
+  })
 }
 
 async function ajouterParticipants(activite: ActiviteAffectation): Promise<boolean> {
@@ -325,9 +335,14 @@ async function ajouterParticipants(activite: ActiviteAffectation): Promise<boole
   }
 }
 
-async function enregistrerSousActivites(activite: ActiviteAffectation) {
+async function enregistrerSousActivites() {
+  const activite = aConfirmerSousActivites.value
+  if (!activite) return
+  if (!sousActivitesToutesAffectees(activite)) {
+    throw new Error('Affectez chaque sous-activité à au moins un participant avant de confirmer.')
+  }
+
   enregistrementSousActivites.value = true
-  erreur.value = ''
   const requete: AffecterSousActivites = {
     sousActivites: activite.sousActivites.map((sousActivite) => ({
       id: sousActivite.id,
@@ -336,10 +351,13 @@ async function enregistrerSousActivites(activite: ActiviteAffectation) {
   }
   try {
     await affectationService.affecterSousActivites(activite.id, requete)
-    succes.value = `Les participants aux sous-activités de ${activite.code} ont été enregistrés.`
-    await charger()
-  } catch (e) {
-    erreur.value = messageErreur(e)
+    succes.value = `Les sous-activités de ${activite.code} ont été affectées.`
+    services.value = services.value
+      .map((service) => ({
+        ...service,
+        activites: service.activites.filter((element) => element.id !== activite.id),
+      }))
+      .filter((service) => service.activites.length > 0)
   } finally {
     enregistrementSousActivites.value = false
   }
@@ -387,9 +405,8 @@ async function validerAjoutParticipants() {
   <EspaceLayout espace="pro">
     <h1>Affectation des activités validées</h1>
     <p>
-      Le décideur affecte l'équipe initiale et peut modifier le responsable ou le suppléant. Le
-      responsable et son suppléant peuvent ajouter des participants et les répartir sur les
-      sous-activités.
+      Le décideur affecte l'équipe initiale. Le responsable répartit les participants sur les
+      sous-activités depuis cette page ; l'activité disparaît de la liste après confirmation.
     </p>
 
     <p v-if="erreur" class="message-erreur" role="alert">{{ erreur }}</p>
@@ -471,7 +488,10 @@ async function validerAjoutParticipants() {
                     <label :for="`responsable-${activite.id}`">
                       Responsable (facultatif si un suppléant est choisi)
                     </label>
-                    <select :id="`responsable-${activite.id}`" v-model="activite.idResponsable">
+                    <select
+                      :id="`responsable-${activite.id}`"
+                      v-model="brouillonAffectation(activite).idResponsable"
+                    >
                       <option :value="null">Aucun responsable</option>
                       <option
                         v-for="personne in service.utilisateurs"
@@ -486,7 +506,10 @@ async function validerAjoutParticipants() {
                     <label :for="`suppleant-${activite.id}`">
                       Suppléant de l'activité (facultatif)
                     </label>
-                    <select :id="`suppleant-${activite.id}`" v-model="activite.idSuppleant">
+                    <select
+                      :id="`suppleant-${activite.id}`"
+                      v-model="brouillonAffectation(activite).idSuppleant"
+                    >
                       <option :value="null">Aucun suppléant</option>
                       <option
                         v-for="personne in service.utilisateurs"
@@ -500,7 +523,9 @@ async function validerAjoutParticipants() {
                 </div>
                 <details class="participants">
                   <summary>
-                    Participants de l'activité ({{ activite.idsParticipants.length }})
+                    Participants de l'activité ({{
+                      brouillonAffectation(activite).idsParticipants.length
+                    }})
                   </summary>
                   <div class="liste-participants">
                     <label
@@ -508,7 +533,7 @@ async function validerAjoutParticipants() {
                       :key="personne.id"
                     >
                       <input
-                        v-model="activite.idsParticipants"
+                        v-model="brouillonAffectation(activite).idsParticipants"
                         type="checkbox"
                         :value="personne.id"
                       />
@@ -519,8 +544,7 @@ async function validerAjoutParticipants() {
               </fieldset>
               <p v-if="activite.sousActivites.length">
                 Après cette affectation, le responsable et son suppléant pourront ajouter des
-                participants. Le responsable ou son suppléant pourra les répartir sur les
-                sous-activités.
+                participants. Seul le responsable pourra les répartir sur les sous-activités.
               </p>
               <div class="actions">
                 <button
@@ -528,8 +552,10 @@ async function validerAjoutParticipants() {
                   class="valider"
                   :disabled="
                     !reponseCompatible ||
-                    (activite.idResponsable === null && activite.idSuppleant === null) ||
-                    activite.idResponsable === activite.idSuppleant
+                    (brouillonAffectation(activite).idResponsable === null &&
+                      brouillonAffectation(activite).idSuppleant === null) ||
+                    brouillonAffectation(activite).idResponsable ===
+                      brouillonAffectation(activite).idSuppleant
                   "
                   @click="aConfirmer = activite"
                 >
@@ -588,14 +614,6 @@ async function validerAjoutParticipants() {
                   Détails des sous-activités
                 </button>
                 <button
-                  v-if="activite.peutModifierResponsables"
-                  type="button"
-                  class="secondaire"
-                  @click="ouvrirModificationResponsables(activite, service)"
-                >
-                  Modifier le responsable ou le suppléant
-                </button>
-                <button
                   v-if="activite.peutGererAffectation"
                   type="button"
                   class="secondaire"
@@ -606,8 +624,7 @@ async function validerAjoutParticipants() {
               </div>
 
               <p v-if="!activite.peutAffecterSousActivites && activite.sousActivites.length">
-                Le responsable ou son suppléant peut répartir les participants sur les
-                sous-activités.
+                Seul le responsable peut répartir les participants sur les sous-activités.
               </p>
               <section
                 v-if="activite.peutAffecterSousActivites && activite.sousActivites.length"
@@ -671,18 +688,21 @@ async function validerAjoutParticipants() {
                     Suivant
                   </button>
                 </nav>
+                <p v-if="!sousActivitesToutesAffectees(activite)">
+                  Affectez chaque sous-activité à au moins un participant pour pouvoir confirmer.
+                </p>
                 <div class="actions">
                   <button
                     type="button"
                     class="valider"
-                    :disabled="!reponseCompatible || enregistrementSousActivites"
-                    @click="enregistrerSousActivites(activite)"
+                    :disabled="
+                      !reponseCompatible ||
+                      enregistrementSousActivites ||
+                      !sousActivitesToutesAffectees(activite)
+                    "
+                    @click="aConfirmerSousActivites = activite"
                   >
-                    {{
-                      enregistrementSousActivites
-                        ? 'Enregistrement…'
-                        : 'Enregistrer les affectations des sous-activités'
-                    }}
+                    Confirmer la répartition des sous-activités
                   </button>
                 </div>
               </section>
@@ -702,7 +722,9 @@ async function validerAjoutParticipants() {
             >
               Précédent
             </button>
-            <span>Page {{ pageCouranteService(service) }} / {{ totalPagesActivites(service) }}</span>
+            <span
+              >Page {{ pageCouranteService(service) }} / {{ totalPagesActivites(service) }}</span
+            >
             <button
               type="button"
               class="secondaire"
@@ -732,80 +754,18 @@ async function validerAjoutParticipants() {
       </p>
     </DialogueAction>
 
-    <!-- ── Modale : modification des responsables ──────────────────── -->
+    <!-- ── Modale : confirmation de la répartition des sous-activités ── -->
     <DialogueAction
-      v-if="aModifierResponsables"
-      titre="Modifier le responsable et le suppléant"
-      action="Confirmer les changements"
-      :enregistrer="modifierResponsables"
-      @fermer="aModifierResponsables = null"
+      v-if="aConfirmerSousActivites"
+      titre="Confirmer la répartition"
+      action="Confirmer les affectations"
+      :enregistrer="enregistrerSousActivites"
+      @fermer="aConfirmerSousActivites = null"
     >
-      <p>
-        Confirmez le changement de responsable ou de suppléant pour l'activité
-        <strong>{{ aModifierResponsables.activite.code }}</strong>.
-      </p>
-      <div class="affectation-principale">
-        <div class="champ">
-          <label :for="`modifier-responsable-${aModifierResponsables.activite.id}`">
-            Responsable
-          </label>
-          <select
-            :id="`modifier-responsable-${aModifierResponsables.activite.id}`"
-            v-model="aModifierResponsables.idResponsable"
-            :required="aModifierResponsables.idSuppleant === null"
-          >
-            <option :value="null">Aucun responsable</option>
-            <option
-              v-for="personne in personnesAdmissiblesPourRole(
-                aModifierResponsables.service,
-                aModifierResponsables.idSuppleant,
-                aModifierResponsables.activite,
-              )"
-              :key="personne.id"
-              :value="personne.id"
-            >
-              {{ personne.nom }}
-            </option>
-          </select>
-        </div>
-        <div class="champ">
-          <label :for="`modifier-suppleant-${aModifierResponsables.activite.id}`">
-            Suppléant
-          </label>
-          <select
-            :id="`modifier-suppleant-${aModifierResponsables.activite.id}`"
-            v-model="aModifierResponsables.idSuppleant"
-            :required="aModifierResponsables.idResponsable === null"
-          >
-            <option :value="null">Aucun suppléant</option>
-            <option
-              v-for="personne in personnesAdmissiblesPourRole(
-                aModifierResponsables.service,
-                aModifierResponsables.idResponsable,
-                aModifierResponsables.activite,
-              )"
-              :key="personne.id"
-              :value="personne.id"
-            >
-              {{ personne.nom }}
-            </option>
-          </select>
-        </div>
-      </div>
-      <p
-        v-if="
-          aModifierResponsables.idResponsable === null && aModifierResponsables.idSuppleant === null
-        "
-      >
-        Il faut au moins un responsable ou un suppléant.
-      </p>
-      <p
-        v-else-if="
-          aModifierResponsables.idResponsable !== null &&
-          aModifierResponsables.idResponsable === aModifierResponsables.idSuppleant
-        "
-      >
-        Le responsable et le suppléant doivent être deux personnes différentes.
+      <p v-if="aConfirmerSousActivites">
+        Confirmez la répartition des participants pour l'activité
+        <strong>{{ aConfirmerSousActivites.code }}</strong>. Après confirmation, elle ne sera plus
+        affichée dans cette page.
       </p>
     </DialogueAction>
 

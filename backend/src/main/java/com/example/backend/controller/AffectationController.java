@@ -30,6 +30,12 @@ public class AffectationController {
 		return affectationService.lister(authentification.getName());
 	}
 
+	@GetMapping("/{idActivite}")
+	public AffectationsResponse.ServiceAffectation consulter(@PathVariable Integer idActivite,
+			Authentication authentification) {
+		return affectationService.consulter(idActivite, authentification.getName());
+	}
+
 	@PostMapping("/{idActivite}/confirmation")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void confirmer(@PathVariable Integer idActivite,

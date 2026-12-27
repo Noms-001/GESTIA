@@ -79,6 +79,22 @@ public interface ActiviteRepository extends JpaRepository<Activite, Integer> {
 	List<Activite> findValideesPourAffectation(@Param("services") Collection<Integer> services,
 			@Param("statut") String statut);
 
+	/** Activités validées ou démarrées dans les services demandés, avec leurs sous-activités. */
+	@Query("""
+			select distinct a from Activite a
+			join fetch a.service
+			left join fetch a.sousActivites
+			where a.parent is null
+			and a.service.id in :services
+			and exists (
+				select 1 from HistoriqueActivite h
+				where h.activite = a and h.statut.code in :statuts
+				and h.id = (select max(h2.id) from HistoriqueActivite h2 where h2.activite = a))
+			order by a.id desc
+			""")
+	List<Activite> findPourDemarrage(@Param("services") Collection<Integer> services,
+			@Param("statuts") Collection<String> statuts);
+
 	/** Les plus prioritaires d'abord, puis les plus récentes. */
 	@Query(value = """
 			select new com.example.backend.dto.ActiviteSuiviResponse(a.id, a.code, a.reference, a.designation,
