@@ -97,6 +97,16 @@ const router = createRouter({
       meta: { espace: 'pro' },
     },
     {
+      path: '/pro/activites/:idActivite(\\d+)/sous-activites/:idSousActivite(\\d+)',
+      name: 'pro-sous-activite',
+      component: () => import('../views/SousActiviteView.vue'),
+      props: (route) => ({
+        idActivite: Number(route.params.idActivite),
+        idSousActivite: Number(route.params.idSousActivite),
+      }),
+      meta: { espace: 'pro' },
+    },
+    {
       path: '/pro/activites/:id(\\d+)',
       name: 'pro-activite',
       component: () => import('../views/ActiviteView.vue'),

@@ -34,6 +34,7 @@ services:
       - ./database/script/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
       - ./database/script/data.sql:/docker-entrypoint-initdb.d/02-data.sql:ro
       # - ./database/script/trigger.sql:/docker-entrypoint-initdb.d/03-trigger.sql:ro
+      - ./database/script/migrations/20261227_livrables_finalises.sql:/docker-entrypoint-initdb.d/03-livrables-finalises.sql:ro
       # Compte de test : developpement uniquement
       - ./database/script/data-dev.sql:/docker-entrypoint-initdb.d/04-data-dev.sql:ro
 
@@ -104,6 +105,7 @@ services:
       - ./backend:/app
       - backend_target:/app/target
       - backend_maven_cache:/root/.m2
+      - livrables_data:/data/saga/livrables
 
     command:
       - ./mvnw
@@ -154,6 +156,7 @@ volumes:
   backend_maven_cache:
   backend_target:
   frontend_node_modules:
+  livrables_data:
 
 
 networks:

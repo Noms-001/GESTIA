@@ -109,7 +109,16 @@ onMounted(charger)
           >
             <header class="entete-sous-activite">
               <div>
-                <h3>{{ sousActivite.code }} — {{ sousActivite.designation }}</h3>
+                <h3>
+                  <RouterLink
+                    :to="{
+                      name: 'pro-sous-activite',
+                      params: { idActivite: activite.id, idSousActivite: sousActivite.id },
+                    }"
+                  >
+                    {{ sousActivite.code }} — {{ sousActivite.designation }}
+                  </RouterLink>
+                </h3>
                 <p>
                   Statut : <strong>{{ sousActivite.statut }}</strong> · Avancement :
                   <strong>{{ formaterPourcentage(sousActivite.valeurPourcentage) }}</strong>

@@ -8,6 +8,7 @@ import com.example.backend.dto.ActiviteRequest.Resultat;
 import com.example.backend.dto.ActiviteRequest.SousActivite;
 import com.example.backend.dto.ActiviteResponse;
 import com.example.backend.dto.ActiviteSuiviResponse;
+import com.example.backend.dto.AjouterLivrablesRequest;
 import com.example.backend.dto.AjouterParticipantsRequest;
 import com.example.backend.dto.AffecterSousActivitesRequest;
 import com.example.backend.dto.ConfirmerAffectationRequest;
@@ -58,6 +59,9 @@ class ActiviteServiceTests {
 
 	@Autowired
 	private SuiviService suiviService;
+
+	@Autowired
+	private LivrableService livrableService;
 
 	@Autowired
 	private NotificationService notificationService;
@@ -652,6 +656,63 @@ class ActiviteServiceTests {
 		assertThat(suiviService.lister(SANS_SERVICE).activites())
 				.extracting(SuiviResponse.ActiviteSuivi::id)
 				.containsExactly(critique.id(), proche.id(), tardive.id());
+	}
+
+	@Test
+	void ajouteLesLivrablesEnCoursPuisPermetUneFinalisationUnique() {
+		rolesAffectation();
+		Integer participant = jdbc.queryForObject(
+				"SELECT id_utilisateur FROM utilisateur WHERE matricule = ?", Integer.class, SANS_SERVICE);
+		ActiviteResponse activite = creer(AVEC_SERVICE, null, null, sous("Livrable", 1, 2));
+		changerStatut(activite, "VALIDEE");
+		preparerSuivi(activite, participant);
+		Integer idSousActivite = activite.sousActivites().getFirst().id();
+		assertThat(livrableService.consulter(activite.id(), idSousActivite, AVEC_SERVICE).id())
+				.isEqualTo(idSousActivite);
+		assertThatThrownBy(() -> livrableService.ajouter(activite.id(), idSousActivite,
+				new AjouterLivrablesRequest(false, List.of(
+						new AjouterLivrablesRequest.Livrable("Non autorisé", null, List.of()))),
+				List.of(), AVEC_SERVICE))
+			.isInstanceOf(ConflitException.class)
+			.hasMessageContaining("participant affecté");
+		assertThatThrownBy(() -> livrableService.ajouter(activite.id(), idSousActivite,
+				new AjouterLivrablesRequest(false, List.of(
+						new AjouterLivrablesRequest.Livrable("Trop tôt", null, List.of()))),
+				List.of(), SANS_SERVICE))
+			.isInstanceOf(ConflitException.class)
+			.hasMessageContaining("en cours");
+		suiviService.mettreAJour(activite.id(), idSousActivite,
+				new MettreAJourAvancementRequest(BigDecimal.valueOf(10), "Travail commencé"), SANS_SERVICE);
+
+		var detailsEnCours = livrableService.consulter(activite.id(), idSousActivite, SANS_SERVICE);
+		assertThat(detailsEnCours.codeStatut()).isEqualTo("EN_COURS");
+		assertThat(detailsEnCours.peutAjouterLivrables()).isTrue();
+		var detailsAvecLivrable = livrableService.ajouter(activite.id(), idSousActivite,
+				new AjouterLivrablesRequest(false, List.of(
+						new AjouterLivrablesRequest.Livrable("Rapport intermédiaire", null, List.of()))),
+				List.of(), SANS_SERVICE);
+		assertThat(detailsAvecLivrable.livrables()).extracting(
+				com.example.backend.dto.SousActiviteDetailResponse.Livrable::designation)
+				.containsExactly("Rapport intermédiaire");
+		assertThat(detailsAvecLivrable.livrables().getFirst().fichiers()).isEmpty();
+
+		suiviService.mettreAJour(activite.id(), idSousActivite,
+				new MettreAJourAvancementRequest(BigDecimal.valueOf(100), "Travail terminé"), SANS_SERVICE);
+		var detailsFinalises = livrableService.ajouter(activite.id(), idSousActivite,
+				new AjouterLivrablesRequest(true, List.of(
+						new AjouterLivrablesRequest.Livrable("Rapport final", null, List.of()))),
+				List.of(), SANS_SERVICE);
+		assertThat(detailsFinalises.livrablesFinalises()).isTrue();
+		assertThat(detailsFinalises.peutAjouterLivrables()).isFalse();
+		assertThat(detailsFinalises.livrables()).hasSize(2);
+		entityManager.flush();
+		entityManager.clear();
+		assertThatThrownBy(() -> livrableService.ajouter(activite.id(), idSousActivite,
+				new AjouterLivrablesRequest(true, List.of(
+						new AjouterLivrablesRequest.Livrable("Autre rapport", null, List.of()))),
+				List.of(), SANS_SERVICE))
+			.isInstanceOf(ConflitException.class)
+			.hasMessageContaining("déjà été finalisés");
 	}
 
 	@Test

@@ -57,6 +57,9 @@ public class Activite {
 	@Column(name = "date_fin_reelle")
 	private LocalDate dateFinReelle;
 
+	@Column(name = "livrables_finalises", nullable = false)
+	private boolean livrablesFinalises;
+
 	@ManyToOne(fetch = FetchType.LAZY)
 	@JoinColumn(name = "id_activite_parent")
 	private Activite parent;

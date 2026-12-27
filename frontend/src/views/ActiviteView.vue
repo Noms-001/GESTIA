@@ -369,8 +369,15 @@ async function apresSuppression(message: string) {
             <tbody>
               <tr v-for="sousActivite in sousActivitesAffichees" :key="sousActivite.id!">
                 <td>
-                  <strong class="insecable">{{ sousActivite.code }}</strong>
-                  <div>{{ sousActivite.designation }}</div>
+                  <RouterLink
+                    :to="{
+                      name: 'pro-sous-activite',
+                      params: { idActivite: props.id, idSousActivite: sousActivite.id },
+                    }"
+                  >
+                    <strong class="insecable">{{ sousActivite.code }}</strong>
+                    <div>{{ sousActivite.designation }}</div>
+                  </RouterLink>
                 </td>
                 <td>{{ sousActivite.statut }}</td>
                 <td>{{ formaterDate(sousActivite.dateDebutPrevue) }}</td>

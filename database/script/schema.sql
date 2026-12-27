@@ -284,6 +284,7 @@ CREATE TABLE activite (
     date_fin_prevue DATE,
     date_debut_reelle DATE,
     date_fin_reelle DATE,
+    livrables_finalises BOOLEAN NOT NULL DEFAULT FALSE,
     id_objectif_specifique INTEGER REFERENCES objectif_specifique(id_objectif_specifique),
     id_type_activite INTEGER REFERENCES type_activite(id_type_activite),
     id_site INTEGER REFERENCES site(id_site),

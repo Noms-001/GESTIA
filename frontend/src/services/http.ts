@@ -38,7 +38,8 @@ export function definirRenouvellement(espace: Espace, fonction: () => Promise<bo
 
 async function envoyer(espace: Espace, chemin: string, { method = 'GET', corps }: OptionsRequete) {
   const headers = new Headers()
-  if (corps !== undefined) headers.set('Content-Type', 'application/json')
+  const multipart = corps instanceof FormData
+  if (corps !== undefined && !multipart) headers.set('Content-Type', 'application/json')
   const jeton = jetons[espace]
   if (jeton) headers.set('Authorization', `Bearer ${jeton}`)
 
@@ -46,7 +47,7 @@ async function envoyer(espace: Espace, chemin: string, { method = 'GET', corps }
     return await fetch(`/api/${espace}${chemin}`, {
       method,
       headers,
-      body: corps === undefined ? undefined : JSON.stringify(corps),
+      body: corps === undefined ? undefined : multipart ? corps : JSON.stringify(corps),
     })
   } catch {
     throw new ErreurApi(0, MESSAGE_INDISPONIBLE)
@@ -84,4 +85,19 @@ export async function requete<T>(
   if (!reponse.ok) throw new ErreurApi(reponse.status, await lireMessageErreur(reponse))
   if (reponse.status === 204) return undefined as T
   return (await reponse.json()) as T
+}
+
+export async function requeteBlob(espace: Espace, chemin: string): Promise<Blob> {
+  let reponse = await envoyer(espace, chemin, {})
+
+  if (
+    reponse.status === 401 &&
+    !chemin.startsWith('/auth/') &&
+    (await renouvellements[espace]?.())
+  ) {
+    reponse = await envoyer(espace, chemin, {})
+  }
+
+  if (!reponse.ok) throw new ErreurApi(reponse.status, await lireMessageErreur(reponse))
+  return reponse.blob()
 }
