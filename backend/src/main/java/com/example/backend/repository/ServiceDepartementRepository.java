@@ -8,4 +8,6 @@ public interface ServiceDepartementRepository extends JpaRepository<ServiceDepar
 
 	List<ServiceDepartement> findByActifTrueOrderByNom();
 
+	List<ServiceDepartement> findByDepartementIdAndActifTrueOrderByNom(Integer idDepartement);
+
 }

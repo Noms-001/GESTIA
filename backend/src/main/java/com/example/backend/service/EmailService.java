@@ -2,6 +2,7 @@ package com.example.backend.service;
 
 import com.example.backend.model.Utilisateur;
 import com.example.backend.security.Espace;
+import com.example.backend.service.NotificationService.EmailNotification;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -56,14 +57,29 @@ public class EmailService {
 				lienConnexion(Espace.PRO)));
 	}
 
+	public void envoyerNotification(EmailNotification notification) {
+		envoyer(notification.email(), "GESTIA : " + notification.titre(), """
+				Bonjour %s,
+
+				%s
+
+				Voir l'activité : %s/%s/activites/%d
+				""".formatted(notification.nom(), notification.message(), urlFrontend, Espace.PRO.chemin(),
+				notification.idActivite()));
+	}
+
 	private String lienConnexion(Espace espace) {
 		return urlFrontend + "/" + espace.chemin() + "/connexion";
 	}
 
 	private void envoyer(Utilisateur destinataire, String sujet, String texte) {
+		envoyer(destinataire.getEmail(), sujet, texte);
+	}
+
+	private void envoyer(String email, String sujet, String texte) {
 		SimpleMailMessage message = new SimpleMailMessage();
 		message.setFrom(expediteur);
-		message.setTo(destinataire.getEmail().trim());
+		message.setTo(email.trim());
 		message.setSubject(sujet);
 		message.setText(texte);
 		mailSender.send(message);

@@ -10,6 +10,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 @RestControllerAdvice
 @Slf4j
@@ -65,6 +66,13 @@ public class GlobalExceptionHandler {
 		FieldError erreur = exception.getBindingResult().getFieldError();
 		return new ErreurResponse("DONNEES_INVALIDES",
 				erreur != null ? erreur.getDefaultMessage() : "Les données envoyées sont invalides.");
+	}
+
+	@ExceptionHandler(MaxUploadSizeExceededException.class)
+	@ResponseStatus(HttpStatus.PAYLOAD_TOO_LARGE)
+	public ErreurResponse gererTailleFichierDepassee(MaxUploadSizeExceededException exception) {
+		return new ErreurResponse("FICHIER_TROP_VOLUMINEUX",
+				"Le fichier ou le lot de fichiers dépasse la taille maximale autorisée.");
 	}
 
 }

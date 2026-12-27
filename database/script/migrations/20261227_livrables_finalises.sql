@@ -1,0 +1,2 @@
+ALTER TABLE activite
+    ADD COLUMN IF NOT EXISTS livrables_finalises BOOLEAN NOT NULL DEFAULT FALSE;
