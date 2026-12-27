@@ -230,6 +230,12 @@ async function apresSuppression(message: string) {
             :demande="activite.demande"
             @decidee="recharger"
           />
+          <RouterLink
+            class="secondaire"
+            :to="{ name: 'pro-signalement', query: { idActivite: activite.id } }"
+          >
+            Déclarer un signalement
+          </RouterLink>
         </div>
       </div>
 

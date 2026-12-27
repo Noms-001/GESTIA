@@ -33,6 +33,12 @@ const notifications = useNotificationsStore()
         <RouterLink :to="{ name: 'pro-suivi' }">Suivi des activités</RouterLink>
       </li>
       <li>
+        <RouterLink :to="{ name: 'pro-signalements' }">Liste des signalements</RouterLink>
+      </li>
+      <li>
+        <RouterLink :to="{ name: 'pro-signalement' }">Déclarer un signalement</RouterLink>
+      </li>
+      <li>
         <RouterLink :to="{ name: 'pro-activites' }">Liste des activités</RouterLink>
       </li>
     </ul>

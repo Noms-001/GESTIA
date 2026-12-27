@@ -91,6 +91,25 @@ const router = createRouter({
       meta: { espace: 'pro' },
     },
     {
+      path: '/pro/signalements/nouveau',
+      name: 'pro-signalement',
+      component: () => import('../views/SignalementView.vue'),
+      meta: { espace: 'pro' },
+    },
+    {
+      path: '/pro/signalements',
+      name: 'pro-signalements',
+      component: () => import('../views/ListeSignalementsView.vue'),
+      meta: { espace: 'pro' },
+    },
+    {
+      path: '/pro/signalements/:id(\\d+)',
+      name: 'pro-signalement-detail',
+      component: () => import('../views/SignalementDetailView.vue'),
+      props: (route) => ({ id: Number(route.params.id) }),
+      meta: { espace: 'pro' },
+    },
+    {
       path: '/pro/activites/rejetees',
       name: 'pro-activites-rejetees',
       component: () => import('../views/ActivitesRejeteesView.vue'),
