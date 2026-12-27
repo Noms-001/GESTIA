@@ -53,6 +53,8 @@ export interface SousActivite {
 }
 
 export interface SousActiviteDetail extends SousActivite {
+  codeStatut: string
+  statut: string
   dateDebutReelle: string | null
   dateFinReelle: string | null
 }

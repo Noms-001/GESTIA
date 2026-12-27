@@ -358,6 +358,7 @@ async function apresSuppression(message: string) {
             <thead>
               <tr>
                 <th scope="col">Code et désignation</th>
+                <th scope="col">Statut</th>
                 <th scope="col">Début prévu</th>
                 <th scope="col">Fin prévue</th>
                 <th scope="col">Début réel</th>
@@ -371,6 +372,7 @@ async function apresSuppression(message: string) {
                   <strong class="insecable">{{ sousActivite.code }}</strong>
                   <div>{{ sousActivite.designation }}</div>
                 </td>
+                <td>{{ sousActivite.statut }}</td>
                 <td>{{ formaterDate(sousActivite.dateDebutPrevue) }}</td>
                 <td>{{ formaterDate(sousActivite.dateFinPrevue) }}</td>
                 <td>{{ formaterDate(sousActivite.dateDebutReelle) }}</td>

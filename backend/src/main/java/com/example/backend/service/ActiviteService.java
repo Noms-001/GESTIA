@@ -18,6 +18,7 @@ import com.example.backend.exception.ConflitException;
 import com.example.backend.exception.DonneesInvalidesException;
 import com.example.backend.exception.RessourceIntrouvableException;
 import com.example.backend.model.Activite;
+import com.example.backend.model.AvancementActivite;
 import com.example.backend.model.HistoriqueActivite;
 import com.example.backend.model.Indicateur;
 import com.example.backend.model.ObjectifSpecifique;
@@ -30,12 +31,14 @@ import com.example.backend.model.TypeActivite;
 import com.example.backend.model.Utilisateur;
 import com.example.backend.repository.ActiviteRepository.NombreStatut;
 import com.example.backend.repository.ActiviteRepository;
+import com.example.backend.repository.AvancementActiviteRepository;
 import com.example.backend.repository.IndicateurRepository;
 import com.example.backend.repository.ObjectifSpecifiqueRepository;
 import com.example.backend.repository.PrioriteRepository;
 import com.example.backend.repository.SiteRepository;
 import com.example.backend.repository.StatutRepository;
 import com.example.backend.repository.TypeActiviteRepository;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -68,7 +71,17 @@ public class ActiviteService {
 
 	private static final int TAILLE_PAGE = 10;
 
+	private static final String NON_COMMENCEE = "NON_COMMENCEE";
+
+	private static final String EN_COURS = "EN_COURS";
+
+	private static final String TERMINEE = "TERMINEE";
+
+	private static final BigDecimal CENT = BigDecimal.valueOf(100);
+
 	private final ActiviteRepository activiteRepository;
+
+	private final AvancementActiviteRepository avancementRepository;
 
 	private final ObjectifSpecifiqueRepository objectifRepository;
 
@@ -451,6 +464,18 @@ public class ActiviteService {
 		HistoriqueActivite creation = activite.getHistoriques().getFirst();
 		Statut statut = activite.statutActuel();
 		boolean createur = estCreateur(activite, matricule);
+		List<Integer> idsSousActivites = activite.getSousActivites().stream().map(Activite::getId).toList();
+		Map<Integer, AvancementActivite> derniersAvancements = idsSousActivites.isEmpty()
+				? Map.of()
+				: avancementRepository.findDerniersParActivites(idsSousActivites)
+						.stream()
+						.collect(Collectors.toMap(
+								avancement -> avancement.getActivite().getId(), avancement -> avancement));
+		Map<String, Statut> statutsSousActivites = idsSousActivites.isEmpty()
+				? Map.of()
+				: statutRepository.findByCodeIn(List.of(NON_COMMENCEE, EN_COURS, TERMINEE))
+						.stream()
+						.collect(Collectors.toMap(Statut::getCode, statutSousActivite -> statutSousActivite));
 		return new ActiviteResponse(activite.getId(), activite.getCode(), activite.getReference(),
 				activite.getDesignation(), activite.isPta(), numerotationService.annee(activite),
 				new ActiviteResponse.StatutActuel(statut.getCode(), statut.getLibelle()), peutModifier(activite, matricule),
@@ -469,10 +494,19 @@ public class ActiviteService {
 				creation.getDateChangement(),
 				activite.getSousActivites()
 					.stream()
-					.map(sousActivite -> new ActiviteResponse.SousActivite(sousActivite.getId(),
-							sousActivite.getCode(), sousActivite.getDesignation(), sousActivite.getDateDebutPrevue(),
-							sousActivite.getDateFinPrevue(), sousActivite.getDateDebutReelle(),
-							sousActivite.getDateFinReelle()))
+					.map(sousActivite -> {
+						AvancementActivite avancement = derniersAvancements.get(sousActivite.getId());
+						BigDecimal pourcentage = avancement == null ? BigDecimal.ZERO : avancement.getValeurPourcentage();
+						String codeStatut = pourcentage.compareTo(CENT) == 0
+								? TERMINEE
+								: pourcentage.signum() > 0 ? EN_COURS : NON_COMMENCEE;
+						Statut statutSousActivite = statutsSousActivites.get(codeStatut);
+						return new ActiviteResponse.SousActivite(sousActivite.getId(),
+								sousActivite.getCode(), sousActivite.getDesignation(), codeStatut,
+								statutSousActivite.getLibelle(), sousActivite.getDateDebutPrevue(),
+								sousActivite.getDateFinPrevue(), sousActivite.getDateDebutReelle(),
+								sousActivite.getDateFinReelle());
+					})
 					.toList(),
 				activite.getResultats()
 					.stream()

@@ -14,13 +14,16 @@ import com.example.backend.dto.ConfirmerAffectationRequest;
 import com.example.backend.dto.CreationObjectifRequest;
 import com.example.backend.dto.FiltreActivites;
 import com.example.backend.dto.ListeActivitesResponse;
+import com.example.backend.dto.MettreAJourAvancementRequest;
 import com.example.backend.dto.ModifierResponsablesRequest;
 import com.example.backend.dto.ObjectifResponse;
+import com.example.backend.dto.SuiviResponse;
 import com.example.backend.exception.ConflitException;
 import com.example.backend.exception.DonneesInvalidesException;
 import com.example.backend.exception.RessourceIntrouvableException;
 import com.example.backend.model.TypeIndicateur;
 import jakarta.persistence.EntityManager;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.Year;
 import java.util.List;
@@ -52,6 +55,9 @@ class ActiviteServiceTests {
 
 	@Autowired
 	private DemarrageService demarrageService;
+
+	@Autowired
+	private SuiviService suiviService;
 
 	@Autowired
 	private NotificationService notificationService;
@@ -517,13 +523,17 @@ class ActiviteServiceTests {
 				.hasMessageContaining("participant affecté");
 		LocalDate dateDebutReelle = demarrageService.demarrerSousActivite(
 				activite.id(), sousActivites.get(0).id(), SANS_SERVICE);
-		ActiviteResponse enCours = activiteService.consulter(activite.id(), AVEC_SERVICE);
-		assertThat(enCours.statut().code()).isEqualTo("EN_COURS");
+		ActiviteResponse activiteApresDemarrageSousActivite =
+				activiteService.consulter(activite.id(), AVEC_SERVICE);
+		assertThat(activiteApresDemarrageSousActivite.statut().code()).isEqualTo("NON_COMMENCEE");
 		assertThat(dateDebutReelle).isEqualTo(LocalDate.now());
-		assertThat(enCours.sousActivites().getFirst().dateDebutReelle()).isEqualTo(dateDebutReelle);
-		assertThat(enCours.sousActivites().getFirst().dateFinReelle()).isNull();
+		assertThat(activiteApresDemarrageSousActivite.sousActivites().getFirst().dateDebutReelle())
+				.isEqualTo(dateDebutReelle);
+		assertThat(activiteApresDemarrageSousActivite.sousActivites().getFirst().dateFinReelle()).isNull();
+		assertThat(activiteApresDemarrageSousActivite.sousActivites().getFirst().codeStatut())
+				.isEqualTo("NON_COMMENCEE");
 		var activiteDansLaListeDemarrage = demarrageService.lister(SANS_SERVICE).activites().getFirst();
-		assertThat(activiteDansLaListeDemarrage.codeStatut()).isEqualTo("EN_COURS");
+		assertThat(activiteDansLaListeDemarrage.codeStatut()).isEqualTo("NON_COMMENCEE");
 		assertThat(activiteDansLaListeDemarrage.sousActivites().getFirst().dateDebutReelle())
 				.isEqualTo(dateDebutReelle);
 		entityManager.flush();
@@ -533,6 +543,115 @@ class ActiviteServiceTests {
 		assertThat(jdbc.queryForObject(
 				"SELECT date_debut_reelle FROM activite WHERE id_activite = ?",
 				LocalDate.class, sousActivites.get(0).id())).isEqualTo(LocalDate.now());
+	}
+
+	@Test
+	void metAJourLeSuiviAvecCommentaireEtTermineLActiviteQuandToutesLesSousActivitesSontTerminees() {
+		rolesAffectation();
+		Integer participant = jdbc.queryForObject(
+				"SELECT id_utilisateur FROM utilisateur WHERE matricule = ?", Integer.class, SANS_SERVICE);
+		ActiviteResponse activite = creer(AVEC_SERVICE, null, null,
+				sous("Première sous-activité", 1, 2), sous("Deuxième sous-activité", 3, 4));
+		changerStatut(activite, "VALIDEE");
+		preparerSuivi(activite, participant);
+		Integer premiereSousActivite = activite.sousActivites().get(0).id();
+		Integer deuxiemeSousActivite = activite.sousActivites().get(1).id();
+
+		assertThatThrownBy(() -> suiviService.mettreAJour(activite.id(), premiereSousActivite,
+				new MettreAJourAvancementRequest(BigDecimal.valueOf(20), "Avancement"), AVEC_SERVICE))
+			.isInstanceOf(ConflitException.class)
+			.hasMessageContaining("participant affecté");
+		assertThatThrownBy(() -> suiviService.mettreAJour(activite.id(), premiereSousActivite,
+				new MettreAJourAvancementRequest(BigDecimal.valueOf(20), "  "), SANS_SERVICE))
+			.isInstanceOf(DonneesInvalidesException.class)
+			.hasMessageContaining("commentaire est obligatoire");
+		assertThatThrownBy(() -> suiviService.mettreAJour(activite.id(), premiereSousActivite,
+				new MettreAJourAvancementRequest(BigDecimal.valueOf(101), "Avancement"), SANS_SERVICE))
+			.isInstanceOf(DonneesInvalidesException.class)
+			.hasMessageContaining("compris entre 0 et 100");
+
+		suiviService.mettreAJour(activite.id(), premiereSousActivite,
+				new MettreAJourAvancementRequest(BigDecimal.ZERO, "Pas encore commencée"), SANS_SERVICE);
+		var suiviNonCommence = suiviService.lister(SANS_SERVICE).activites().getFirst();
+		assertThat(suiviNonCommence.codeStatut()).isEqualTo("NON_COMMENCEE");
+		assertThat(suiviNonCommence.sousActivites().getFirst().codeStatut()).isEqualTo("NON_COMMENCEE");
+		assertThat(activiteService.consulter(activite.id(), SANS_SERVICE).sousActivites().getFirst().codeStatut())
+				.isEqualTo("NON_COMMENCEE");
+
+		suiviService.mettreAJour(activite.id(), premiereSousActivite,
+				new MettreAJourAvancementRequest(BigDecimal.valueOf(25), "Travail commencé"), SANS_SERVICE);
+		var activiteEnCours = activiteService.consulter(activite.id(), AVEC_SERVICE);
+		assertThat(activiteEnCours.statut().code()).isEqualTo("EN_COURS");
+		assertThat(activiteEnCours.sousActivites().getFirst().dateDebutReelle()).isEqualTo(LocalDate.now());
+		var suiviEnCours = suiviService.lister(SANS_SERVICE).activites().getFirst();
+		assertThat(suiviEnCours.sousActivites().getFirst().codeStatut()).isEqualTo("EN_COURS");
+		assertThat(suiviEnCours.sousActivites().getFirst().valeurPourcentage())
+				.isEqualByComparingTo(BigDecimal.valueOf(25));
+		assertThat(suiviEnCours.sousActivites().getFirst().commentaire()).isEqualTo("Travail commencé");
+		assertThat(activiteEnCours.sousActivites().getFirst().codeStatut()).isEqualTo("EN_COURS");
+		assertThatThrownBy(() -> suiviService.mettreAJour(activite.id(), premiereSousActivite,
+				new MettreAJourAvancementRequest(BigDecimal.valueOf(5), "Correction à la baisse"), SANS_SERVICE))
+			.isInstanceOf(ConflitException.class)
+			.hasMessageContaining("ne peut pas diminuer");
+
+		suiviService.mettreAJour(activite.id(), premiereSousActivite,
+				new MettreAJourAvancementRequest(BigDecimal.valueOf(100), "Première sous-activité terminée"),
+				SANS_SERVICE);
+		var suiviPartiel = suiviService.lister(SANS_SERVICE).activites().getFirst();
+		assertThat(suiviPartiel.codeStatut()).isEqualTo("EN_COURS");
+		assertThat(suiviPartiel.sousActivites().getFirst().codeStatut()).isEqualTo("TERMINEE");
+		assertThat(suiviPartiel.sousActivites().getFirst().commentaire())
+				.isEqualTo("Première sous-activité terminée");
+		assertThat(suiviPartiel.sousActivites().getFirst().dateFinReelle()).isEqualTo(LocalDate.now());
+		assertThatThrownBy(() -> suiviService.mettreAJour(activite.id(), premiereSousActivite,
+				new MettreAJourAvancementRequest(BigDecimal.valueOf(100), "Nouvelle mise à jour"), SANS_SERVICE))
+			.isInstanceOf(ConflitException.class)
+			.hasMessageContaining("terminée ne peut plus être modifiée");
+
+		jdbc.update("UPDATE activite SET date_debut_reelle = ?, date_fin_reelle = ? WHERE id_activite = ?",
+				LocalDate.now().minusDays(1), LocalDate.now().minusDays(1), deuxiemeSousActivite);
+		entityManager.clear();
+		suiviService.mettreAJour(activite.id(), deuxiemeSousActivite,
+				new MettreAJourAvancementRequest(BigDecimal.valueOf(100), "Toutes terminées"), SANS_SERVICE);
+		var suiviTermine = suiviService.lister(SANS_SERVICE).activites().getFirst();
+		assertThat(suiviTermine.codeStatut()).isEqualTo("TERMINEE");
+		assertThat(suiviTermine.sousActivitesTerminees()).isEqualTo(2);
+		assertThat(suiviTermine.sousActivites())
+				.allSatisfy(sousActivite -> assertThat(sousActivite.valeurPourcentage())
+						.isEqualByComparingTo(BigDecimal.valueOf(100)));
+		entityManager.flush();
+		LocalDate dateFinSousActiviteTermineeEnDernier = jdbc.queryForObject(
+				"SELECT date_fin_reelle FROM activite WHERE id_activite = ?",
+				LocalDate.class, deuxiemeSousActivite);
+		assertThat(dateFinSousActiviteTermineeEnDernier).isEqualTo(LocalDate.now());
+		assertThat(jdbc.queryForObject(
+				"SELECT date_fin_reelle FROM activite WHERE id_activite = ?", LocalDate.class, activite.id()))
+			.isEqualTo(dateFinSousActiviteTermineeEnDernier);
+		assertThat(jdbc.queryForObject(
+				"SELECT count(*) FROM avancement_activite WHERE id_activite IN (?, ?)",
+				Integer.class, premiereSousActivite, deuxiemeSousActivite))
+			.isEqualTo(4);
+	}
+
+	@Test
+	void trieLeSuiviParPrioritePuisParDatePrevueCroissante() {
+		rolesAffectation();
+		Integer participant = jdbc.queryForObject(
+				"SELECT id_utilisateur FROM utilisateur WHERE matricule = ?", Integer.class, SANS_SERVICE);
+		ActiviteResponse tardive = creer(AVEC_SERVICE, null, null, sous("Tardive", 10, 12));
+		ActiviteResponse proche = creer(AVEC_SERVICE, null, null, sous("Proche", 3, 5));
+		ActiviteResponse critique = creer(AVEC_SERVICE, null, null, sous("Critique", 6, 8));
+		for (ActiviteResponse activite : List.of(tardive, proche, critique)) {
+			changerStatut(activite, "VALIDEE");
+		}
+		activiteService.changerPriorite(critique.id(), priorite("CRITIQUE"), SANS_SERVICE);
+		preparerSuivi(tardive, participant);
+		preparerSuivi(proche, participant);
+		preparerSuivi(critique, participant);
+
+		assertThat(suiviService.lister(SANS_SERVICE).activites())
+				.extracting(SuiviResponse.ActiviteSuivi::id)
+				.containsExactly(critique.id(), proche.id(), tardive.id());
 	}
 
 	@Test
@@ -579,6 +698,19 @@ class ActiviteServiceTests {
 			jdbc.update("INSERT INTO role (code, designation) VALUES (?, ?) ON CONFLICT (code) DO NOTHING",
 					code, code);
 		}
+	}
+
+	private void preparerSuivi(ActiviteResponse activite, Integer participant) {
+		Integer responsable = jdbc.queryForObject(
+				"SELECT id_utilisateur FROM utilisateur WHERE matricule = ?", Integer.class, AVEC_SERVICE);
+		affectationService.confirmer(activite.id(),
+				new ConfirmerAffectationRequest(responsable, null, List.of(participant)), AVEC_SERVICE);
+		affectationService.affecterSousActivites(activite.id(), new AffecterSousActivitesRequest(
+				activite.sousActivites().stream()
+						.map(sousActivite -> new AffecterSousActivitesRequest.SousActivite(
+								sousActivite.id(), List.of(participant)))
+						.toList()), AVEC_SERVICE);
+		demarrageService.demarrer(activite.id(), AVEC_SERVICE);
 	}
 
 	@Test

@@ -164,9 +164,6 @@ public class DemarrageService {
 		if (activite.getDateDebutReelle() == null || dateDebut.isBefore(activite.getDateDebutReelle())) {
 			activite.setDateDebutReelle(dateDebut);
 		}
-		if (NON_COMMENCEE.equals(statutActuel)) {
-			activite.changerStatut(statut(EN_COURS), utilisateur, null);
-		}
 		return dateDebut;
 	}
 

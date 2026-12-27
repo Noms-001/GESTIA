@@ -85,6 +85,12 @@ const router = createRouter({
       meta: { espace: 'pro' },
     },
     {
+      path: '/pro/activites/suivi',
+      name: 'pro-suivi',
+      component: () => import('../views/SuiviView.vue'),
+      meta: { espace: 'pro' },
+    },
+    {
       path: '/pro/activites/rejetees',
       name: 'pro-activites-rejetees',
       component: () => import('../views/ActivitesRejeteesView.vue'),

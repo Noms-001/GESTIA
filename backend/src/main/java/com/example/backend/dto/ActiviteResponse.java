@@ -21,7 +21,8 @@ public record ActiviteResponse(Integer id, String code, String reference, String
 	public record StatutActuel(String code, String libelle) {
 	}
 
-	public record SousActivite(Integer id, String code, String designation, LocalDate dateDebutPrevue,
+	public record SousActivite(Integer id, String code, String designation, String codeStatut, String statut,
+			LocalDate dateDebutPrevue,
 			LocalDate dateFinPrevue, LocalDate dateDebutReelle, LocalDate dateFinReelle) {
 	}
 

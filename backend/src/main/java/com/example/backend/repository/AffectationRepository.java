@@ -115,6 +115,20 @@ public class AffectationRepository {
 		return Boolean.TRUE.equals(responsable);
 	}
 
+	public boolean estParticipant(Integer idActivite, Integer idUtilisateur) {
+		Boolean participant = jdbc.queryForObject("""
+				SELECT EXISTS (
+					SELECT 1 FROM affectation af
+					JOIN role r ON r.id_role = af.id_role
+					WHERE af.id_activite = :idActivite
+					AND af.id_utilisateur = :idUtilisateur
+					AND af.date_desaffectation IS NULL
+					AND r.code = 'PARTICIPANT'
+				)
+				""", Map.of("idActivite", idActivite, "idUtilisateur", idUtilisateur), Boolean.class);
+		return Boolean.TRUE.equals(participant);
+	}
+
 	public List<Integer> idsParticipants(Integer idActivite) {
 		return jdbc.query("""
 				SELECT af.id_utilisateur
