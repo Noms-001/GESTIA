@@ -43,8 +43,8 @@ public class Validation {
 	@Column(name = "date_decision")
 	private LocalDateTime dateDecision;
 
-	@ManyToOne(fetch = FetchType.LAZY)
-	@JoinColumn(name = "id_activite")
+	@ManyToOne(fetch = FetchType.LAZY, optional = false)
+	@JoinColumn(name = "id_activite", nullable = false)
 	private Activite activite;
 
 	@ManyToOne(fetch = FetchType.LAZY, optional = false)

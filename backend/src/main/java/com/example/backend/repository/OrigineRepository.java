@@ -71,18 +71,43 @@ public class OrigineRepository {
 	}
 
 	public List<SignalementOption> rechercher(List<Integer> services, Integer idUtilisateur, String terme) {
+		return rechercher(services, idUtilisateur, terme, false);
+	}
+
+	public List<SignalementOption> rechercherPourPlanAction(
+			List<Integer> services, Integer idUtilisateur, String terme) {
+		return rechercher(services, idUtilisateur, terme, true);
+	}
+
+	private List<SignalementOption> rechercher(List<Integer> services, Integer idUtilisateur, String terme,
+			boolean exclureOriginesDejaUtilisees) {
 		return jdbc.query("""
 				SELECT DISTINCT o.id_origine, o.code, o.type_origine, o.designation
 				FROM origine o
 				WHERE %s
+				AND (:exclureOriginesDejaUtilisees = false OR NOT EXISTS (
+					SELECT 1 FROM plan_action_origine pao
+					WHERE pao.id_origine = o.id_origine
+				))
 				AND lower(o.code || ' ' || o.designation) LIKE lower('%%' || :terme || '%%')
 				ORDER BY o.code, o.id_origine
 				LIMIT 10
 				""".formatted(FILTRE_ACCESSIBILITE),
-				Map.of("services", services, "idUtilisateur", idUtilisateur, "terme", terme),
+				Map.of("services", services, "idUtilisateur", idUtilisateur, "terme", terme,
+						"exclureOriginesDejaUtilisees", exclureOriginesDejaUtilisees),
 				(result, row) -> new SignalementOption(result.getInt("id_origine"),
 						result.getString("code"), result.getString("type_origine"),
 						result.getString("designation")));
+	}
+
+	public boolean estDejaDansUnPlanAction(Integer idOrigine) {
+		Boolean utilisee = jdbc.queryForObject("""
+				SELECT EXISTS (
+					SELECT 1 FROM plan_action_origine
+					WHERE id_origine = :idOrigine
+				)
+				""", Map.of("idOrigine", idOrigine), Boolean.class);
+		return Boolean.TRUE.equals(utilisee);
 	}
 
 	public long compter(List<Integer> services, Integer idUtilisateur, String terme) {

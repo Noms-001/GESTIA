@@ -18,7 +18,13 @@ import com.example.backend.dto.ListeActivitesResponse;
 import com.example.backend.dto.MettreAJourAvancementRequest;
 import com.example.backend.dto.ModifierResponsablesRequest;
 import com.example.backend.dto.ObjectifResponse;
+import com.example.backend.dto.PlanActionAffectationRequest;
+import com.example.backend.dto.PlanActionAffectationResponse;
+import com.example.backend.dto.PlanActionListeResponse;
+import com.example.backend.dto.PlanActionOption;
+import com.example.backend.dto.PlanActionRequest;
 import com.example.backend.dto.SignalementActiviteLieeResponse;
+import com.example.backend.dto.SignalementOption;
 import com.example.backend.dto.SignalementRequest;
 import com.example.backend.dto.SuiviResponse;
 import com.example.backend.exception.ConflitException;
@@ -67,6 +73,15 @@ class ActiviteServiceTests {
 
 	@Autowired
 	private SignalementService signalementService;
+
+	@Autowired
+	private PlanActionService planActionService;
+
+	@Autowired
+	private PlanActionAffectationService planActionAffectationService;
+
+	@Autowired
+	private PlanActionSuiviService planActionSuiviService;
 
 	@Autowired
 	private NotificationService notificationService;
@@ -760,6 +775,108 @@ class ActiviteServiceTests {
 		assertThat(detail.activites().getFirst().description()).isEqualTo("Description de test");
 		assertThat(detail.activites().getFirst().nomDeclarant()).isEqualTo("Nom");
 		assertThat(detail.activites().getFirst().prenomDeclarant()).isEqualTo("Prenom");
+	}
+
+	@Test
+	void creeUnPlanActionAvecPlusieursOriginesAccessibles() {
+		ActiviteResponse activite = creer(AVEC_SERVICE, null, null);
+		Integer utilisateur = jdbc.queryForObject(
+				"SELECT id_utilisateur FROM utilisateur WHERE matricule = ?", Integer.class, AVEC_SERVICE);
+		Integer premiereOrigine = insererOriginePourPlan("PA-ORIGINE-1", utilisateur, activite.id());
+		Integer deuxiemeOrigine = insererOriginePourPlan("PA-ORIGINE-2", utilisateur, activite.id());
+		LocalDate debut = LocalDate.of(ANNEE, 1, 1);
+		LocalDate fin = LocalDate.of(ANNEE, 12, 31);
+
+		assertThat(planActionService.rechercherOrigines("PA-ORIGINE-1", AVEC_SERVICE).signalements())
+				.extracting(SignalementOption::id)
+				.containsExactly(premiereOrigine);
+		String codePropose = planActionService.prochainCode();
+		assertThat(codePropose).matches("PA-" + ANNEE + "-\\d{3,}");
+		var plan = planActionService.creer(new PlanActionRequest(
+				"Plan d'action de test", debut, fin, List.of(premiereOrigine, deuxiemeOrigine)), AVEC_SERVICE);
+
+		int prochainNumero = Integer.parseInt(codePropose.substring(codePropose.lastIndexOf('-') + 1)) + 1;
+		assertThat(planActionService.prochainCode())
+				.isEqualTo(String.format("PA-%d-%03d", ANNEE, prochainNumero));
+		assertThat(plan.code()).isEqualTo(codePropose);
+		assertThat(plan.idsOrigines()).containsExactly(premiereOrigine, deuxiemeOrigine);
+		assertThat(jdbc.queryForObject(
+				"SELECT count(*) FROM plan_action_origine WHERE id_plan_action = ?",
+				Integer.class, plan.id())).isEqualTo(2);
+		assertThat(planActionService.rechercherOrigines("PA-ORIGINE-1", AVEC_SERVICE).signalements())
+				.isEmpty();
+		var plans = planActionService.lister("Plan d'action de test", null, 0, AVEC_SERVICE);
+		assertThat(plans.plansAction())
+				.extracting(PlanActionOption::id)
+				.containsExactly(plan.id());
+		assertThat(plans.totalGeneral()).isEqualTo(1);
+		assertThat(plans.statuts())
+				.filteredOn(statut -> statut.code().equals("NON_COMMENCEE"))
+				.extracting(PlanActionListeResponse.NombreParStatut::nombre)
+				.containsExactly(1L);
+		assertThat(planActionService.consulter(plan.id(), AVEC_SERVICE).origines())
+				.extracting(SignalementOption::id)
+				.containsExactly(premiereOrigine, deuxiemeOrigine);
+
+		rolesAffectation();
+		Integer responsable = jdbc.queryForObject(
+				"SELECT id_utilisateur FROM utilisateur WHERE matricule = ?", Integer.class, AVEC_SERVICE);
+		Integer participant = jdbc.queryForObject(
+				"SELECT id_utilisateur FROM utilisateur WHERE matricule = ?", Integer.class, SANS_SERVICE);
+		assertThatThrownBy(() -> planActionSuiviService.mettreAJour(plan.id(),
+				new MettreAJourAvancementRequest(BigDecimal.valueOf(25), "Avancement"),
+				SANS_SERVICE))
+				.isInstanceOf(ConflitException.class)
+				.hasMessageContaining("affectées");
+		planActionAffectationService.enregistrer(plan.id(),
+				new PlanActionAffectationRequest(responsable, null, List.of(participant)), AVEC_SERVICE);
+		assertThat(planActionAffectationService.consulter(plan.id(), AVEC_SERVICE).affectations())
+				.extracting(PlanActionAffectationResponse.Affectation::codeRole)
+				.containsExactly("PARTICIPANT", "RESPONSABLE");
+
+		planActionSuiviService.mettreAJour(plan.id(),
+				new MettreAJourAvancementRequest(BigDecimal.valueOf(25), "Avancement"),
+				SANS_SERVICE);
+		assertThat(planActionService.consulter(plan.id(), AVEC_SERVICE).suivi().codeStatut())
+				.isEqualTo("EN_COURS");
+		assertThatThrownBy(() -> planActionSuiviService.mettreAJour(plan.id(),
+				new MettreAJourAvancementRequest(BigDecimal.valueOf(20), "Réduction"),
+				SANS_SERVICE))
+				.isInstanceOf(ConflitException.class)
+				.hasMessageContaining("ne peut pas diminuer");
+		planActionSuiviService.mettreAJour(plan.id(),
+				new MettreAJourAvancementRequest(BigDecimal.valueOf(100), "Terminé"),
+				SANS_SERVICE);
+		var planTermine = planActionService.consulter(plan.id(), AVEC_SERVICE);
+		assertThat(planTermine.suivi().codeStatut()).isEqualTo("TERMINEE");
+		assertThat(planTermine.suivi().valeurPourcentage()).isEqualByComparingTo("100");
+		assertThat(planTermine.historique()).hasSize(2);
+		assertThat(jdbc.queryForObject("""
+				SELECT count(*) FROM affectation
+				WHERE id_plan_action = ? AND date_desaffectation IS NULL
+				""", Integer.class, plan.id())).isZero();
+		assertThat(jdbc.queryForObject("""
+				SELECT count(*) FROM affectation
+				WHERE id_plan_action = ? AND date_desaffectation IS NOT NULL
+				""", Integer.class, plan.id())).isEqualTo(2);
+		assertThatThrownBy(() -> planActionSuiviService.mettreAJour(plan.id(),
+				new MettreAJourAvancementRequest(BigDecimal.valueOf(100), "Nouvelle mise à jour"),
+				SANS_SERVICE))
+				.isInstanceOf(ConflitException.class)
+				.hasMessageContaining("terminé");
+	}
+
+	private Integer insererOriginePourPlan(String code, Integer utilisateur, Integer idActivite) {
+		Integer idOrigine = jdbc.queryForObject("""
+				INSERT INTO origine (code, designation, type_origine)
+				VALUES (?, ?, 'AUTRE')
+				RETURNING id_origine
+				""", Integer.class, code, "Origine " + code);
+		jdbc.update("""
+				INSERT INTO activite_origine (id_activite, id_origine, id_utilisateur)
+				VALUES (?, ?, ?)
+				""", idActivite, idOrigine, utilisateur);
+		return idOrigine;
 	}
 
 	@Test

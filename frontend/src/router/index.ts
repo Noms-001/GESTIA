@@ -97,6 +97,31 @@ const router = createRouter({
       meta: { espace: 'pro' },
     },
     {
+      path: '/pro/plans-actions/nouveau',
+      name: 'pro-plan-action-creation',
+      component: () => import('../views/PlanActionView.vue'),
+      meta: { espace: 'pro' },
+    },
+    {
+      path: '/pro/plans-actions/suivi',
+      name: 'pro-suivi-plans-actions',
+      component: () => import('../views/SuiviPlansActionsView.vue'),
+      meta: { espace: 'pro' },
+    },
+    {
+      path: '/pro/plans-actions',
+      name: 'pro-plans-actions',
+      component: () => import('../views/ListePlansActionView.vue'),
+      meta: { espace: 'pro' },
+    },
+    {
+      path: '/pro/plans-actions/:id(\\d+)',
+      name: 'pro-plan-action-detail',
+      component: () => import('../views/PlanActionDetailView.vue'),
+      props: (route) => ({ id: Number(route.params.id) }),
+      meta: { espace: 'pro' },
+    },
+    {
       path: '/pro/signalements',
       name: 'pro-signalements',
       component: () => import('../views/ListeSignalementsView.vue'),
