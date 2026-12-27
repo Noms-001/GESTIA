@@ -85,3 +85,7 @@ VALUES ('CRITIQUE', 'Critique', 1),
     ('HAUTE', 'Haute', 2),
     ('NORMALE', 'Normale', 3),
     ('FAIBLE', 'Faible', 4) ON CONFLICT (code) DO NOTHING;
+INSERT INTO role (code, designation)
+VALUES ('RESPONSABLE', 'Responsable'),
+    ('SUPPLEANT', 'Suppléant'),
+    ('PARTICIPANT', 'Participant') ON CONFLICT (code) DO NOTHING;

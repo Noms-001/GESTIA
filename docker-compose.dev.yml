@@ -102,6 +102,7 @@ services:
 
     volumes:
       - ./backend:/app
+      - backend_target:/app/target
       - backend_maven_cache:/root/.m2
 
     command:
@@ -151,6 +152,7 @@ services:
 volumes:
   postgres_dev_data:
   backend_maven_cache:
+  backend_target:
   frontend_node_modules:
 
 

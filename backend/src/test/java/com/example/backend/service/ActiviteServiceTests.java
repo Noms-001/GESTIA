@@ -8,9 +8,13 @@ import com.example.backend.dto.ActiviteRequest.Resultat;
 import com.example.backend.dto.ActiviteRequest.SousActivite;
 import com.example.backend.dto.ActiviteResponse;
 import com.example.backend.dto.ActiviteSuiviResponse;
+import com.example.backend.dto.AjouterParticipantsRequest;
+import com.example.backend.dto.AffecterSousActivitesRequest;
+import com.example.backend.dto.ConfirmerAffectationRequest;
 import com.example.backend.dto.CreationObjectifRequest;
 import com.example.backend.dto.FiltreActivites;
 import com.example.backend.dto.ListeActivitesResponse;
+import com.example.backend.dto.ModifierResponsablesRequest;
 import com.example.backend.dto.ObjectifResponse;
 import com.example.backend.exception.ConflitException;
 import com.example.backend.exception.DonneesInvalidesException;
@@ -44,6 +48,12 @@ class ActiviteServiceTests {
 	private ActiviteService activiteService;
 
 	@Autowired
+	private AffectationService affectationService;
+
+	@Autowired
+	private NotificationService notificationService;
+
+	@Autowired
 	private ObjectifSpecifiqueService objectifService;
 
 	@Autowired
@@ -62,6 +72,8 @@ class ActiviteServiceTests {
 
 	private Integer normale;
 
+	private Integer etapeValidation;
+
 	@BeforeEach
 	void preparer() {
 		Integer departement = inserer("INSERT INTO departement (code, nom) VALUES ('TDEP', 'Test')");
@@ -77,6 +89,11 @@ class ActiviteServiceTests {
 				VALUES (?, 'Nom', 'Prenom', ?, ?, ?, ?)""";
 		inserer(utilisateur, AVEC_SERVICE, "t-avec@example.com", poste, departement, serviceA);
 		inserer(utilisateur, SANS_SERVICE, "t-sans@example.com", poste, departement, null);
+		Integer procedure = jdbc.queryForObject(
+				"INSERT INTO \"procedure\" (designation) VALUES ('Test affectation') RETURNING id_procedure",
+				Integer.class);
+		etapeValidation = inserer("INSERT INTO etape_validation (designation, niveau, id_procedure) "
+				+ "VALUES ('Décision test', 1, ?)", procedure);
 	}
 
 	@Test
@@ -217,6 +234,265 @@ class ActiviteServiceTests {
 	}
 
 	@Test
+	void affecteResponsableSuppleantEtParticipantsPuisRepartitLesSousActivites() {
+		rolesAffectation();
+		Integer idUtilisateur = jdbc.queryForObject(
+				"SELECT id_utilisateur FROM utilisateur WHERE matricule = ?", Integer.class, AVEC_SERVICE);
+		Integer membreDuDepartement = jdbc.queryForObject(
+				"SELECT id_utilisateur FROM utilisateur WHERE matricule = ?", Integer.class, SANS_SERVICE);
+		Integer suppleant = inserer("""
+				INSERT INTO utilisateur (matricule, nom, prenom, email, id_poste, id_departement, id_service)
+				SELECT 'T-SUPPLEANT', 'Suppléant', 'Membre', 'suppleant@example.com', id_poste,
+					id_departement, id_service
+				FROM utilisateur WHERE matricule = ?""", AVEC_SERVICE);
+		Integer participant = inserer("""
+				INSERT INTO utilisateur (matricule, nom, prenom, email, id_poste, id_departement, id_service)
+				SELECT 'T-PARTICIPANT', 'Participant', 'Membre', 'participant@example.com', id_poste,
+					id_departement, id_service
+				FROM utilisateur WHERE matricule = ?""", AVEC_SERVICE);
+		ActiviteResponse activite = creer(AVEC_SERVICE, null, null, sous("Sous-activité", 1, 2));
+		changerStatut(activite, "VALIDEE");
+		ajouterDecisionValidee(activite.id(), SANS_SERVICE);
+		var sousActivite = activite.sousActivites().getFirst();
+		ConfirmerAffectationRequest affectation = new ConfirmerAffectationRequest(idUtilisateur, suppleant,
+				List.of(participant, membreDuDepartement));
+
+		var decideurVue = affectationService.lister(SANS_SERVICE).services().stream()
+				.flatMap(service -> service.activites().stream())
+				.filter(element -> element.id().equals(activite.id()))
+				.findFirst()
+				.orElseThrow();
+		assertThat(decideurVue.peutAffecterInitial()).isTrue();
+		affectationService.confirmer(activite.id(), affectation, SANS_SERVICE);
+		entityManager.flush();
+		assertThat(activiteService.consulter(activite.id(), AVEC_SERVICE).statut().code()).isEqualTo("VALIDEE");
+		assertThat(jdbc.queryForObject("""
+				SELECT count(*) FROM affectation
+				WHERE id_activite = ? AND date_desaffectation IS NULL""",
+				Integer.class, activite.id())).isEqualTo(4);
+		assertThat(notificationService.lister(AVEC_SERVICE).getFirst().titre())
+			.isEqualTo("Affectation confirmée : " + activite.code());
+		assertThat(notificationService.lister("T-SUPPLEANT").getFirst().message())
+			.contains(activite.designation());
+		assertThat(notificationService.lister("T-PARTICIPANT").getFirst().titre())
+			.isEqualTo("Affectation confirmée : " + activite.code());
+		assertThat(jdbc.queryForObject("""
+				SELECT count(*) FROM affectation
+				WHERE id_activite = ? AND date_desaffectation IS NULL""",
+				Integer.class, sousActivite.id())).isZero();
+		Integer participantAjoute = inserer("""
+				INSERT INTO utilisateur (matricule, nom, prenom, email, id_poste, id_departement, id_service)
+				SELECT 'T-PARTICIPANT-AJOUTE', 'Ajouté', 'Membre', 'ajoute@example.com', id_poste,
+					id_departement, id_service
+				FROM utilisateur WHERE matricule = ?""", AVEC_SERVICE);
+		affectationService.ajouterParticipants(activite.id(),
+				new AjouterParticipantsRequest(List.of(participantAjoute)), "T-SUPPLEANT");
+		assertThat(notificationService.lister("T-PARTICIPANT-AJOUTE").getFirst().titre())
+			.isEqualTo("Ajout à l'activité : " + activite.code());
+		var repartition = new AffecterSousActivitesRequest(List.of(
+				new AffecterSousActivitesRequest.SousActivite(
+						sousActivite.id(), List.of(participant, participantAjoute))));
+		affectationService.affecterSousActivites(activite.id(), repartition, "T-SUPPLEANT");
+		affectationService.affecterSousActivites(activite.id(), repartition, "T-SUPPLEANT");
+		assertThat(jdbc.queryForObject("""
+				SELECT count(*) FROM affectation
+				WHERE id_activite = ? AND date_desaffectation IS NULL""",
+				Integer.class, sousActivite.id())).isEqualTo(2);
+		assertThat(notificationService.lister(AVEC_SERVICE).getFirst().titre())
+			.isEqualTo("Affectation confirmée : " + activite.code());
+		assertThat(notificationService.lister("T-SUPPLEANT").getFirst().titre())
+			.isEqualTo("Affectation confirmée : " + activite.code());
+		assertThat(notificationService.lister("T-PARTICIPANT").getFirst().titre())
+			.isEqualTo("Sous-activité attribuée : " + sousActivite.code());
+		assertThat(notificationService.lister("T-PARTICIPANT-AJOUTE").getFirst().titre())
+			.isEqualTo("Sous-activité attribuée : " + sousActivite.code());
+		assertThat(notificationService.lister("T-PARTICIPANT-AJOUTE").stream()
+				.filter(notification -> notification.titre().equals("Sous-activité attribuée : "
+						+ sousActivite.code())))
+			.hasSize(1);
+		var responsableVue = affectationService.lister(AVEC_SERVICE).services().stream()
+				.flatMap(service -> service.activites().stream())
+				.filter(element -> element.id().equals(activite.id()))
+				.findFirst()
+				.orElseThrow();
+		assertThat(responsableVue.peutAffecterInitial()).isFalse();
+		assertThat(responsableVue.peutGererAffectation()).isTrue();
+		assertThat(responsableVue.peutAffecterSousActivites()).isTrue();
+		assertThat(responsableVue.idsParticipants()).containsExactly(participant, membreDuDepartement,
+				participantAjoute);
+		assertThat(responsableVue.sousActivites().getFirst().idsParticipants())
+				.containsExactly(participant, participantAjoute);
+		var suppleantVue = affectationService.lister("T-SUPPLEANT").services().stream()
+				.flatMap(service -> service.activites().stream())
+				.filter(element -> element.id().equals(activite.id()))
+				.findFirst()
+				.orElseThrow();
+		assertThat(suppleantVue.peutGererAffectation()).isTrue();
+		assertThat(suppleantVue.peutAffecterSousActivites()).isTrue();
+		assertThat(affectationService.lister("T-PARTICIPANT").services().stream()
+				.flatMap(service -> service.activites().stream())
+				.noneMatch(element -> element.id().equals(activite.id()))).isTrue();
+		entityManager.clear();
+		assertThat(activiteService.consulter(activite.id(), AVEC_SERVICE).statut().code()).isEqualTo("VALIDEE");
+		assertThatThrownBy(() -> affectationService.confirmer(activite.id(), affectation, SANS_SERVICE))
+			.isInstanceOf(ConflitException.class);
+	}
+
+	@Test
+	void refuseDAffecterUnePersonneDUnAutreService() {
+		rolesAffectation();
+		Integer idAutreService = inserer("""
+				INSERT INTO utilisateur (matricule, nom, prenom, email, id_poste, id_departement, id_service)
+				SELECT 'T-AUTRE-AFFECTE', 'Autre', 'Service', 'autre-affecte@example.com', id_poste,
+					id_departement, ? FROM utilisateur WHERE matricule = ?""", serviceB, AVEC_SERVICE);
+		ActiviteResponse activite = creer(AVEC_SERVICE, null, null, sous("Sous-activité", 1, 2));
+		changerStatut(activite, "VALIDEE");
+		ConfirmerAffectationRequest affectation = new ConfirmerAffectationRequest(idAutreService, null, List.of());
+
+		assertThatThrownBy(() -> affectationService.confirmer(activite.id(), affectation, AVEC_SERVICE))
+			.isInstanceOf(DonneesInvalidesException.class)
+			.hasMessageContaining("service ou au département");
+	}
+
+	@Test
+	void decideurPeutModifierLesResponsablesSansSupprimerLesParticipants() {
+		rolesAffectation();
+		Integer responsableInitial = inserer("""
+				INSERT INTO utilisateur (matricule, nom, prenom, email, id_poste, id_departement, id_service)
+				SELECT 'T-RESP-INITIAL', 'Responsable', 'Initial', 'responsable-initial@example.com',
+					id_poste, id_departement, id_service
+				FROM utilisateur WHERE matricule = ?""", AVEC_SERVICE);
+		Integer suppleant = inserer("""
+				INSERT INTO utilisateur (matricule, nom, prenom, email, id_poste, id_departement, id_service)
+				SELECT 'T-SUPP-INITIAL', 'Suppleant', 'Initial', 'suppleant-initial@example.com',
+					id_poste, id_departement, id_service
+				FROM utilisateur WHERE matricule = ?""", AVEC_SERVICE);
+		Integer nouveauResponsable = inserer("""
+				INSERT INTO utilisateur (matricule, nom, prenom, email, id_poste, id_departement, id_service)
+				SELECT 'T-RESP-NOUVEAU', 'Responsable', 'Nouveau', 'responsable-nouveau@example.com',
+					id_poste, id_departement, id_service
+				FROM utilisateur WHERE matricule = ?""", AVEC_SERVICE);
+		Integer participant = inserer("""
+				INSERT INTO utilisateur (matricule, nom, prenom, email, id_poste, id_departement, id_service)
+				SELECT 'T-PARTICIPANT-MODIF', 'Participant', 'Equipe', 'participant-modif@example.com',
+					id_poste, id_departement, id_service
+				FROM utilisateur WHERE matricule = ?""", AVEC_SERVICE);
+		ActiviteResponse activite = creer(AVEC_SERVICE, null, null);
+		changerStatut(activite, "VALIDEE");
+		ajouterDecisionValidee(activite.id(), SANS_SERVICE);
+		affectationService.confirmer(activite.id(),
+				new ConfirmerAffectationRequest(responsableInitial, suppleant, List.of(participant)),
+				SANS_SERVICE);
+
+		ModifierResponsablesRequest modification = new ModifierResponsablesRequest(nouveauResponsable, suppleant);
+		assertThatThrownBy(() -> affectationService.modifierResponsables(
+				activite.id(), modification, "T-RESP-INITIAL"))
+			.isInstanceOf(ConflitException.class)
+			.hasMessageContaining("décideur ayant validé une étape");
+
+		affectationService.modifierResponsables(activite.id(), modification, SANS_SERVICE);
+		assertThat(jdbc.queryForObject("""
+				SELECT count(*) FROM affectation af
+				JOIN role r ON r.id_role = af.id_role
+				WHERE af.id_activite = ? AND af.id_utilisateur = ?
+				AND af.date_desaffectation IS NULL AND r.code = 'RESPONSABLE'""",
+				Integer.class, activite.id(), nouveauResponsable)).isEqualTo(1);
+		assertThat(jdbc.queryForObject("""
+				SELECT count(*) FROM affectation af
+				JOIN role r ON r.id_role = af.id_role
+				WHERE af.id_activite = ? AND af.id_utilisateur = ?
+				AND af.date_desaffectation IS NULL AND r.code = 'RESPONSABLE'""",
+				Integer.class, activite.id(), responsableInitial)).isZero();
+		assertThat(jdbc.queryForObject("""
+				SELECT count(*) FROM affectation af
+				JOIN role r ON r.id_role = af.id_role
+				WHERE af.id_activite = ? AND af.id_utilisateur = ?
+				AND af.date_desaffectation IS NULL AND r.code = 'PARTICIPANT'""",
+				Integer.class, activite.id(), participant)).isEqualTo(1);
+		assertThat(notificationService.lister("T-RESP-NOUVEAU").getFirst().titre())
+			.isEqualTo("Responsabilités modifiées : " + activite.code());
+		var decideurVue = affectationService.lister(SANS_SERVICE).services().stream()
+				.flatMap(service -> service.activites().stream())
+				.filter(element -> element.id().equals(activite.id()))
+				.findFirst()
+				.orElseThrow();
+		assertThat(decideurVue.peutModifierResponsables()).isTrue();
+	}
+
+	@Test
+	void seulUnDecideurAyantValideUneEtapePeutAffecterLequipeInitiale() {
+		rolesAffectation();
+		Integer idResponsable = jdbc.queryForObject(
+				"SELECT id_utilisateur FROM utilisateur WHERE matricule = ?", Integer.class, AVEC_SERVICE);
+		ActiviteResponse activite = creer(AVEC_SERVICE, null, null);
+		changerStatut(activite, "VALIDEE");
+
+		assertThatThrownBy(() -> affectationService.confirmer(activite.id(),
+				new ConfirmerAffectationRequest(idResponsable, null, List.of()), SANS_SERVICE))
+			.isInstanceOf(ConflitException.class)
+			.hasMessageContaining("décideur ayant validé une étape");
+	}
+
+	@Test
+	void refuseLaRepartitionDesSousActivitesAvantConfirmationDeLActivite() {
+		ActiviteResponse activite = creer(AVEC_SERVICE, null, null, sous("Sous-activité", 1, 2));
+		changerStatut(activite, "VALIDEE");
+		var sousActivite = activite.sousActivites().getFirst();
+		assertThatThrownBy(() -> affectationService.affecterSousActivites(activite.id(),
+				new AffecterSousActivitesRequest(List.of(
+						new AffecterSousActivitesRequest.SousActivite(sousActivite.id(), List.of()))),
+				AVEC_SERVICE))
+			.isInstanceOf(ConflitException.class)
+			.hasMessageContaining("Confirmez d'abord");
+	}
+
+	@Test
+	void seulLeResponsableOuLeSuppleantPeutAffecterLesSousActivitesEtLesParticipantsDoiventEtrePreaffectes() {
+		rolesAffectation();
+		Integer responsable = inserer("""
+				INSERT INTO utilisateur (matricule, nom, prenom, email, id_poste, id_departement, id_service)
+				SELECT 'T-RESPONSABLE', 'Responsable', 'Membre', 'responsable@example.com', id_poste,
+					id_departement, id_service
+				FROM utilisateur WHERE matricule = ?""", AVEC_SERVICE);
+		Integer participant = inserer("""
+				INSERT INTO utilisateur (matricule, nom, prenom, email, id_poste, id_departement, id_service)
+				SELECT 'T-PARTICIPANT-2', 'Participant', 'Membre', 'participant2@example.com', id_poste,
+					id_departement, id_service
+				FROM utilisateur WHERE matricule = ?""", AVEC_SERVICE);
+		ActiviteResponse activite = creer(AVEC_SERVICE, null, null, sous("Sous-activité", 1, 2));
+		changerStatut(activite, "VALIDEE");
+		var sousActivite = activite.sousActivites().getFirst();
+		affectationService.confirmer(activite.id(),
+				new ConfirmerAffectationRequest(responsable, null, List.of()), AVEC_SERVICE);
+
+		assertThatThrownBy(() -> affectationService.ajouterParticipants(activite.id(),
+				new AjouterParticipantsRequest(List.of(participant)), AVEC_SERVICE))
+			.isInstanceOf(ConflitException.class)
+			.hasMessageContaining("responsable ou son suppléant");
+
+		assertThatThrownBy(() -> affectationService.affecterSousActivites(activite.id(),
+				new AffecterSousActivitesRequest(List.of(
+						new AffecterSousActivitesRequest.SousActivite(sousActivite.id(), List.of()))),
+				AVEC_SERVICE))
+			.isInstanceOf(ConflitException.class)
+			.hasMessageContaining("responsable ou son suppléant");
+
+		assertThatThrownBy(() -> affectationService.affecterSousActivites(activite.id(),
+				new AffecterSousActivitesRequest(List.of(
+						new AffecterSousActivitesRequest.SousActivite(sousActivite.id(), List.of(participant)))),
+				"T-RESPONSABLE"))
+			.isInstanceOf(DonneesInvalidesException.class)
+			.hasMessageContaining("participants de l'activité");
+	}
+
+	private void rolesAffectation() {
+		for (String code : List.of("RESPONSABLE", "SUPPLEANT", "PARTICIPANT")) {
+			jdbc.update("INSERT INTO role (code, designation) VALUES (?, ?) ON CONFLICT (code) DO NOTHING",
+					code, code);
+		}
+	}
+
+	@Test
 	void listeParPrioritePuisParDateEtCompteLesStatuts() {
 		ActiviteResponse ancienne = suivie(serviceA, "EN_COURS");
 		ActiviteResponse recente = suivie(serviceA, "TERMINEE");
@@ -316,7 +592,20 @@ class ActiviteServiceTests {
 				INSERT INTO historique_activite (id_activite, id_utilisateur, id_statut)
 				SELECT ?, (SELECT id_utilisateur FROM utilisateur WHERE matricule = ?), id_statut
 				FROM statut WHERE code = ?""", activite.id(), AVEC_SERVICE, statut);
+		if ("VALIDEE".equals(statut)) {
+			ajouterDecisionValidee(activite.id(), AVEC_SERVICE);
+		}
 		entityManager.clear();
+	}
+
+	private void ajouterDecisionValidee(Integer idActivite, String matricule) {
+		Integer utilisateur = jdbc.queryForObject(
+				"SELECT id_utilisateur FROM utilisateur WHERE matricule = ?", Integer.class, matricule);
+		jdbc.update("""
+				INSERT INTO validation (
+					decision, date_decision, id_activite, id_etape_validation, id_demandeur, id_decideur
+				) VALUES ('VALIDEE', CURRENT_TIMESTAMP, ?, ?, ?, ?)
+				""", idActivite, etapeValidation, utilisateur, utilisateur);
 	}
 
 	private ObjectifResponse objectif(int annee) {

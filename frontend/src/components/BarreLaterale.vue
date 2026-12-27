@@ -24,6 +24,9 @@ const notifications = useNotificationsStore()
         <RouterLink :to="{ name: 'pro-activites-rejetees' }">Activités rejetées</RouterLink>
       </li>
       <li>
+        <RouterLink :to="{ name: 'pro-affectations' }">Affectation des activités</RouterLink>
+      </li>
+      <li>
         <RouterLink :to="{ name: 'pro-activites' }">Liste des activités</RouterLink>
       </li>
     </ul>
