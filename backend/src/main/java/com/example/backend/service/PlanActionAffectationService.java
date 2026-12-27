@@ -31,6 +31,7 @@ public class PlanActionAffectationService {
 	private static final String RESPONSABLE = "RESPONSABLE";
 	private static final String SUPPLEANT = "SUPPLEANT";
 	private static final String PARTICIPANT = "PARTICIPANT";
+	private static final String TERMINEE = "TERMINEE";
 
 	private final PlanActionRepository planActionRepository;
 	private final AffectationRepository affectationRepository;
@@ -44,7 +45,8 @@ public class PlanActionAffectationService {
 		List<Affectation> affectations = planActionRepository.affectations(idPlanAction).stream()
 				.map(ligne -> new Affectation(ligne.codeRole(), ligne.idUtilisateur(), ligne.nomComplet()))
 				.toList();
-		boolean peutGerer = contexte.utilisateurs().containsKey(contexte.utilisateur().getId());
+		boolean peutGerer = !TERMINEE.equals(contexte.codeStatut())
+				&& contexte.utilisateurs().containsKey(contexte.utilisateur().getId());
 		return new PlanActionAffectationResponse(utilisateurs, affectations, peutGerer);
 	}
 
@@ -74,6 +76,9 @@ public class PlanActionAffectationService {
 			throw new DonneesInvalidesException("Les rôles d'affectation ne sont pas tous disponibles.");
 		}
 		planActionRepository.verrouillerPourAvancement(idPlanAction);
+		if (TERMINEE.equals(planActionRepository.avancement(idPlanAction).codeStatut())) {
+			throw new ConflitException("Les affectations d'un plan terminé ne peuvent plus être modifiées.");
+		}
 		planActionRepository.desaffecter(idPlanAction);
 		planActionRepository.affecter(idPlanAction, affectations, roles);
 	}
@@ -96,7 +101,8 @@ public class PlanActionAffectationService {
 						.stream())
 				.forEach(membre -> utilisateurs.putIfAbsent(
 						membre.getId(), new Option(membre.getId(), membre.nomComplet())));
-		return new Contexte(utilisateur, utilisateurs);
+		String codeStatut = planActionRepository.avancement(idPlanAction).codeStatut();
+		return new Contexte(utilisateur, utilisateurs, codeStatut);
 	}
 
 	private void ajouter(Integer idUtilisateur, String codeRole, Map<Integer, Option> utilisateurs,
@@ -113,6 +119,6 @@ public class PlanActionAffectationService {
 				utilisateurs.get(idUtilisateur).nom()));
 	}
 
-	private record Contexte(Utilisateur utilisateur, Map<Integer, Option> utilisateurs) {
+	private record Contexte(Utilisateur utilisateur, Map<Integer, Option> utilisateurs, String codeStatut) {
 	}
 }

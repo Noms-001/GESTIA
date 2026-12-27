@@ -851,6 +851,14 @@ class ActiviteServiceTests {
 		assertThat(planTermine.suivi().codeStatut()).isEqualTo("TERMINEE");
 		assertThat(planTermine.suivi().valeurPourcentage()).isEqualByComparingTo("100");
 		assertThat(planTermine.historique()).hasSize(2);
+		assertThat(jdbc.queryForObject("""
+				SELECT count(*) FROM affectation
+				WHERE id_plan_action = ? AND date_desaffectation IS NULL
+				""", Integer.class, plan.id())).isZero();
+		assertThat(jdbc.queryForObject("""
+				SELECT count(*) FROM affectation
+				WHERE id_plan_action = ? AND date_desaffectation IS NOT NULL
+				""", Integer.class, plan.id())).isEqualTo(2);
 		assertThatThrownBy(() -> planActionSuiviService.mettreAJour(plan.id(),
 				new MettreAJourAvancementRequest(BigDecimal.valueOf(100), "Nouvelle mise à jour"),
 				SANS_SERVICE))

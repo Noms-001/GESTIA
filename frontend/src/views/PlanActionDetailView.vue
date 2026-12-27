@@ -146,6 +146,9 @@ watch(() => props.id, () => void charger(), { immediate: true })
             <span>{{ ligne.nomComplet }}</span>
           </li>
         </ul>
+        <p v-else-if="detail.suivi.codeStatut === 'TERMINEE'">
+          Les affectations ont été clôturées à la fin du plan d’action.
+        </p>
         <p v-else>Aucune personne n’est affectée à ce plan d’action.</p>
       </section>
 

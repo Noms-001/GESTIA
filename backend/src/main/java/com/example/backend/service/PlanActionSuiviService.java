@@ -50,6 +50,10 @@ public class PlanActionSuiviService {
 		planActionRepository.consulterAccessible(idPlanAction, idsPourAcces, utilisateur.getId())
 				.orElseThrow(() -> new RessourceIntrouvableException("Ce plan d'action n'est pas disponible."));
 		planActionRepository.verrouillerPourAvancement(idPlanAction);
+		BigDecimal actuel = planActionRepository.avancement(idPlanAction).valeurPourcentage();
+		if (actuel.compareTo(CENT) == 0) {
+			throw new ConflitException("Un plan d'action terminé ne peut plus être mis à jour.");
+		}
 		if (!planActionRepository.estAffecte(idPlanAction, utilisateur.getId())) {
 			throw new ConflitException("Seules les personnes affectées au plan peuvent mettre à jour son avancement.");
 		}
@@ -64,10 +68,6 @@ public class PlanActionSuiviService {
 		}
 
 		BigDecimal pourcentage = requete.valeurPourcentage();
-		BigDecimal actuel = planActionRepository.avancement(idPlanAction).valeurPourcentage();
-		if (actuel.compareTo(CENT) == 0) {
-			throw new ConflitException("Un plan d'action terminé ne peut plus être mis à jour.");
-		}
 		if (pourcentage.compareTo(actuel) < 0) {
 			throw new ConflitException("L'avancement d'un plan d'action ne peut pas diminuer.");
 		}
@@ -78,5 +78,8 @@ public class PlanActionSuiviService {
 				.orElseThrow(() -> new IllegalStateException("Statut absent de la base : " + codeStatut));
 		planActionRepository.enregistrerAvancement(idPlanAction, utilisateur.getId(), statut.getId(),
 				pourcentage, commentaire);
+		if (pourcentage.compareTo(CENT) == 0) {
+			planActionRepository.desaffecter(idPlanAction);
+		}
 	}
 }
