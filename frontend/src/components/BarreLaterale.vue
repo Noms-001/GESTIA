@@ -42,6 +42,12 @@ const notifications = useNotificationsStore()
         <RouterLink :to="{ name: 'pro-plan-action-creation' }">Créer un plan d’action</RouterLink>
       </li>
       <li>
+        <RouterLink :to="{ name: 'pro-plans-actions' }">Liste des plans d’action</RouterLink>
+      </li>
+      <li>
+        <RouterLink :to="{ name: 'pro-suivi-plans-actions' }">Suivi des plans d’action</RouterLink>
+      </li>
+      <li>
         <RouterLink :to="{ name: 'pro-activites' }">Liste des activités</RouterLink>
       </li>
     </ul>

@@ -708,21 +708,10 @@ CREATE TABLE validation (
     commentaire TEXT,
     date_demande TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     date_decision TIMESTAMP,
-    id_activite INTEGER REFERENCES activite(id_activite),
-    id_plan_action INTEGER REFERENCES plan_action(id_plan_action),
+    id_activite INTEGER NOT NULL REFERENCES activite(id_activite),
     id_etape_validation INTEGER NOT NULL REFERENCES etape_validation(id_etape_validation),
     id_demandeur INTEGER NOT NULL REFERENCES utilisateur(id_utilisateur),
     id_decideur INTEGER REFERENCES utilisateur(id_utilisateur),
-    CONSTRAINT chk_validation_ressource_unique CHECK (
-        (
-            id_activite IS NOT NULL
-            AND id_plan_action IS NULL
-        )
-        OR (
-            id_activite IS NULL
-            AND id_plan_action IS NOT NULL
-        )
-    ),
     CONSTRAINT chk_validation_decision_date CHECK (
         (
             decision = 'EN_ATTENTE_VALIDATION'
@@ -738,8 +727,6 @@ CREATE TABLE validation (
 );
 CREATE INDEX ix_validation_activite ON validation (id_activite, date_demande DESC)
 WHERE id_activite IS NOT NULL;
-CREATE INDEX ix_validation_plan_action ON validation (id_plan_action, date_demande DESC)
-WHERE id_plan_action IS NOT NULL;
 CREATE INDEX ix_validation_etape ON validation (id_etape_validation, date_demande DESC);
 CREATE INDEX ix_validation_demandeur ON validation (id_demandeur, date_demande DESC);
 CREATE INDEX ix_validation_decideur ON validation (id_decideur, date_decision DESC)
@@ -747,9 +734,6 @@ WHERE id_decideur IS NOT NULL;
 CREATE UNIQUE INDEX uq_validation_attente_activite ON validation (id_activite, id_etape_validation)
 WHERE decision = 'EN_ATTENTE_VALIDATION'
     AND id_activite IS NOT NULL;
-CREATE UNIQUE INDEX uq_validation_attente_plan_action ON validation (id_plan_action, id_etape_validation)
-WHERE decision = 'EN_ATTENTE_VALIDATION'
-    AND id_plan_action IS NOT NULL;
 -- ============================================================
 -- AFFECTATIONS MUTUALISEES
 -- ============================================================

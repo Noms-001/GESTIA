@@ -18,6 +18,10 @@ import com.example.backend.dto.ListeActivitesResponse;
 import com.example.backend.dto.MettreAJourAvancementRequest;
 import com.example.backend.dto.ModifierResponsablesRequest;
 import com.example.backend.dto.ObjectifResponse;
+import com.example.backend.dto.PlanActionAffectationRequest;
+import com.example.backend.dto.PlanActionAffectationResponse;
+import com.example.backend.dto.PlanActionListeResponse;
+import com.example.backend.dto.PlanActionOption;
 import com.example.backend.dto.PlanActionRequest;
 import com.example.backend.dto.SignalementActiviteLieeResponse;
 import com.example.backend.dto.SignalementOption;
@@ -72,6 +76,12 @@ class ActiviteServiceTests {
 
 	@Autowired
 	private PlanActionService planActionService;
+
+	@Autowired
+	private PlanActionAffectationService planActionAffectationService;
+
+	@Autowired
+	private PlanActionSuiviService planActionSuiviService;
 
 	@Autowired
 	private NotificationService notificationService;
@@ -795,6 +805,57 @@ class ActiviteServiceTests {
 				Integer.class, plan.id())).isEqualTo(2);
 		assertThat(planActionService.rechercherOrigines("PA-ORIGINE-1", AVEC_SERVICE).signalements())
 				.isEmpty();
+		var plans = planActionService.lister("Plan d'action de test", null, 0, AVEC_SERVICE);
+		assertThat(plans.plansAction())
+				.extracting(PlanActionOption::id)
+				.containsExactly(plan.id());
+		assertThat(plans.totalGeneral()).isEqualTo(1);
+		assertThat(plans.statuts())
+				.filteredOn(statut -> statut.code().equals("NON_COMMENCEE"))
+				.extracting(PlanActionListeResponse.NombreParStatut::nombre)
+				.containsExactly(1L);
+		assertThat(planActionService.consulter(plan.id(), AVEC_SERVICE).origines())
+				.extracting(SignalementOption::id)
+				.containsExactly(premiereOrigine, deuxiemeOrigine);
+
+		rolesAffectation();
+		Integer responsable = jdbc.queryForObject(
+				"SELECT id_utilisateur FROM utilisateur WHERE matricule = ?", Integer.class, AVEC_SERVICE);
+		Integer participant = jdbc.queryForObject(
+				"SELECT id_utilisateur FROM utilisateur WHERE matricule = ?", Integer.class, SANS_SERVICE);
+		assertThatThrownBy(() -> planActionSuiviService.mettreAJour(plan.id(),
+				new MettreAJourAvancementRequest(BigDecimal.valueOf(25), "Avancement"),
+				SANS_SERVICE))
+				.isInstanceOf(ConflitException.class)
+				.hasMessageContaining("affectées");
+		planActionAffectationService.enregistrer(plan.id(),
+				new PlanActionAffectationRequest(responsable, null, List.of(participant)), AVEC_SERVICE);
+		assertThat(planActionAffectationService.consulter(plan.id(), AVEC_SERVICE).affectations())
+				.extracting(PlanActionAffectationResponse.Affectation::codeRole)
+				.containsExactly("PARTICIPANT", "RESPONSABLE");
+
+		planActionSuiviService.mettreAJour(plan.id(),
+				new MettreAJourAvancementRequest(BigDecimal.valueOf(25), "Avancement"),
+				SANS_SERVICE);
+		assertThat(planActionService.consulter(plan.id(), AVEC_SERVICE).suivi().codeStatut())
+				.isEqualTo("EN_COURS");
+		assertThatThrownBy(() -> planActionSuiviService.mettreAJour(plan.id(),
+				new MettreAJourAvancementRequest(BigDecimal.valueOf(20), "Réduction"),
+				SANS_SERVICE))
+				.isInstanceOf(ConflitException.class)
+				.hasMessageContaining("ne peut pas diminuer");
+		planActionSuiviService.mettreAJour(plan.id(),
+				new MettreAJourAvancementRequest(BigDecimal.valueOf(100), "Terminé"),
+				SANS_SERVICE);
+		var planTermine = planActionService.consulter(plan.id(), AVEC_SERVICE);
+		assertThat(planTermine.suivi().codeStatut()).isEqualTo("TERMINEE");
+		assertThat(planTermine.suivi().valeurPourcentage()).isEqualByComparingTo("100");
+		assertThat(planTermine.historique()).hasSize(2);
+		assertThatThrownBy(() -> planActionSuiviService.mettreAJour(plan.id(),
+				new MettreAJourAvancementRequest(BigDecimal.valueOf(100), "Nouvelle mise à jour"),
+				SANS_SERVICE))
+				.isInstanceOf(ConflitException.class)
+				.hasMessageContaining("terminé");
 	}
 
 	private Integer insererOriginePourPlan(String code, Integer utilisateur, Integer idActivite) {
